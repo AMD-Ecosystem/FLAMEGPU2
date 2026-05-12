@@ -179,7 +179,7 @@ unsigned int CUDAEnsemble::simulate(const RunPlanVector& plans) {
         bool compatible_gpu_arch = true;
         // if CUDA, we can check the compute capability and emit a useful error if not compatible
 #if defined(FLAMEGPU_USE_CUDA)
-        compatible_gpu_arch = detail::gpu::cuda::compute_capability::checkComputeCapability(*d)
+        compatible_gpu_arch = detail::gpu::cuda::compute_capability::checkComputeCapability(*d);
 #endif  // defined(FLAMEGPU_USE_CUDA)
         if (!compatible_gpu_arch) {
             // Emit a warning unless quiet verbosity was specified.
