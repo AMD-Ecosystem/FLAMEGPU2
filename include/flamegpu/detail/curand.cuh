@@ -23,7 +23,7 @@ typedef curandStatePhilox4_32_10_t curandState;
 #endif
 #elif FLAMEGPU_USE_HIP
 #if defined(FLAMEGPU_CURAND_MRG32k3a)
-typedef hipandStateMRG32k3a_t curandState;
+typedef hiprandStateMRG32k3a_t curandState;
 #elif defined(FLAMEGPU_CURAND_XORWOW)
 typedef hiprandStateXORWOW_t curandState;
 #else  // defined(FLAMEGPU_CURAND_Philox4_32_10)
