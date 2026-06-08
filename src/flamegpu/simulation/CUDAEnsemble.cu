@@ -36,6 +36,9 @@
 #include "flamegpu/detail/gpu/device_name.hpp"
 #include "flamegpu/detail/cuda.cuh"
 
+#ifdef _MSC_VER
+#include <windows.h>
+#endif
 
 namespace flamegpu {
 CUDAEnsemble::EnsembleConfig::EnsembleConfig()
