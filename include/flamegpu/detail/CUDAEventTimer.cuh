@@ -36,7 +36,14 @@ class CUDAEventTimer : public virtual Timer {
         flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuEventCreate(&this->startEvent));
         flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuEventCreate(&this->stopEvent));
     }
-    /** 
+    /**
+     * Events are owned by this instance, so copying or moving one would destroy them twice.
+     */
+    CUDAEventTimer(const CUDAEventTimer&) = delete;
+    CUDAEventTimer& operator=(const CUDAEventTimer&) = delete;
+    CUDAEventTimer(CUDAEventTimer&&) = delete;
+    CUDAEventTimer& operator=(CUDAEventTimer&&) = delete;
+    /**
      * Destroys the cudaEvents created by this instance
      */
     ~CUDAEventTimer() {
