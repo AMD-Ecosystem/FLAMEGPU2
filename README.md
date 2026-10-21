@@ -82,15 +82,16 @@ Building FLAME GPU from source has the following requirements:
   | Hardware | OS | GPU Toolkit | Supported Compilers / Toolchains |
   |:---------|:---|:----------|:---------------------------------|
   | **NVIDIA GPU** | Linux | [CUDA](https://developer.nvidia.com/cuda-downloads) `>= 12.4` | [GCC](https://gcc.gnu.org/) `>= 11` with [make](https://www.gnu.org/software/make/) or [Ninja](https://ninja-build.org/) |
-  | **NVIDIA GPU** | Windows | [CUDA](https://developer.nvidia.com/cuda-downloads) `>= 12.4` | [MSVC 2022](https://visualstudio.microsoft.com/) with Windows 11 SDK (>= 10.0.22000.0) |
-  | **AMD GPU** | Linux | [ROCm/HIP](https://rocm.docs.amd.com/en/latest/) `>= 7.x` | `amdclang++` / `hipcc` with [make](https://www.gnu.org/software/make/) or [Ninja](https://ninja-build.org/) |
+  | **NVIDIA GPU** | Windows | [CUDA](https://developer.nvidia.com/cuda-downloads) `>= 12.4` | [MSVC 2022/2026](https://visualstudio.microsoft.com/) with Windows 11 SDK (`>= 10.0.22000.0`) |
+  | **AMD GPU** | Linux | [ROCm/HIP](https://rocm.docs.amd.com/en/latest/) `>= 7.0` | `amdclang++` / `hipcc` with [make](https://www.gnu.org/software/make/) or [Ninja](https://ninja-build.org/) |
   | **AMD GPU** | Windows | Not supported | |
 
 > [!NOTE]
 > + On Windows:
 >   + Visual Studio must be installed before the CUDA toolkit is installed. See the [CUDA installation guide for Windows](https://docs.nvidia.com/cuda/cuda-installation-guide-microsoft-windows/index.html) for more information.
->   +  Windows 11 SDK (10.0.22000.0) component is required within the Visual Studio (in latest versions this is default for C++ Desktop Development workloads even even on Windows 10).
+>   + Windows 11 SDK (10.0.22000.0) component is required within the Visual Studio (in latest versions this is default for C++ Desktop Development workloads even even on Windows 10).
 >   + Windows 10 *must* be updated to build 19045 (22H2) or later to support this at runtime.
+>   + Visual Studio 2026 requires CUDA >= 13.2
 > + With HIP/ROCm for AMD GPUS:
 >   + You may need to explicitly set `amdclang++`/`hipcc` as the host compiler, as GCC cannot be used for CXX objects due to `HIP/ROCm` CMake enforcing `-x hip` for cxx objects.
 >   + ROCm 6.x in unsupported but may be usable via `-DFLAMEGPU_ALLOW_UNSUPPORTED_COMPILER=ON`. See [#1388](https://github.com/FLAMEGPU/FLAMEGPU2/issues/1388)
@@ -135,9 +136,9 @@ Building via CMake is a three step process, with slight differences depending on
 1. Create a build directory for an out-of tree build
 2. Configure CMake into the build directory via the GUI or CLI
     + Include setting appropriate
-    + For NVIDIA GPUs specify `FLAMEPGU_GPU=CUDA` and `CMAKE_CUDA_ARCHITECTURES`
-    + For AMD GPUs specify `FLAMEPGU_GPU=HIP` and `CMAKE_HIP_ARCHITECTURES`
-    + For documentation-only builds specify `FLAMEGPU_GPU=OFF`
+    + For NVIDIA GPUs specify `FLAMEGPU_BACKEND=CUDA` and `CMAKE_CUDA_ARCHITECTURES`
+    + For AMD GPUs specify `FLAMEGPU_BACKEND=HIP` and `CMAKE_HIP_ARCHITECTURES`
+    + For documentation-only builds specify `FLAMEGPU_BACKEND=OFF`
     + Specifying build options such as the CUDA Compute Capabilities to target, the inclusion of Visualisation or Python components, or performance impacting features such as `FLAMEGPU_SEATBELTS`. See [CMake Configuration Options](#CMake-Configuration-Options) for details of the available configuration options
     + CMake will automatically find and select compilers, libraries and python interpreters based on current environmental variables and default locations. See [Mastering CMake](https://cmake.org/cmake/help/book/mastering-cmake/chapter/Getting%20Started.html#specifying-the-compiler-to-cmake) for more information.
         + Python dependencies must be installed in the selected python environment. If needed you can instruct CMake to use a specific python implementation using the `Python_ROOT_DIR` and `Python_Executable` CMake options at configure time.
@@ -152,7 +153,7 @@ For example, to configure CMake for `Release` builds, for consumer Pascal GPUs (
 
 ```bash
 # Configure CMake from the command line passing configure-time options.
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFLAMEGPU_GPU=CUDA -DCMAKE_CUDA_ARCHITECTURES=61 -DFLAMEGPU_BUILD_PYTHON=ON
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFLAMEGPU_BACKEND=CUDA -DCMAKE_CUDA_ARCHITECTURES=61 -DFLAMEGPU_BUILD_PYTHON=ON
 
 # Build the required targets
 cmake --build build --target flamegpu boids_bruteforce -j 8
@@ -166,7 +167,7 @@ For example, to configure CMake for `Release` builds, for consumer RDNA3 GPUs (`
 
 ```bash
 # Configure CMake from the command line passing configure-time options.
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFLAMEGPU_GPU=HIP -DCMAKE_HIP_ARCHITECTURES=gfx1100
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFLAMEGPU_BACKEND=HIP -DCMAKE_HIP_ARCHITECTURES=gfx1100
 
 # Build the required targets
 cmake --build build --target flamegpu boids_bruteforce -j 8
@@ -181,7 +182,7 @@ I.e. to configure CMake for consumer Pascal GPUs (Compute Capability `61`), with
 
 ```cmd
 REM Configure CMake from the command line, specifying the -G option. Alternatively use the GUI
-cmake -S . -B build -G "Visual Studio 17 2022" -DFLAMEGPU_GPU=CUDA -DCMAKE_CUDA_ARCHITECTURES=61 -DFLAMEGPU_BUILD_PYTHON=ON
+cmake -S . -B build -G "Visual Studio 17 2022" -DFLAMEGPU_BACKEND=CUDA -DCMAKE_CUDA_ARCHITECTURES=61 -DFLAMEGPU_BUILD_PYTHON=ON
 REM You can then open Visual Studio manually from the .sln file in 'build', or via:
 cmake --open build
 REM Alternatively, build from the command line specifying the build configuration
@@ -200,7 +201,7 @@ For example, the `game_of_life` example can be configured and built in `Release`
 
 ```bash
 cd examples/game_of_life
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFLAMEGPU_GPU=CUDA -DCMAKE_CUDA_ARCHITECTURES=61
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFLAMEGPU_BACKEND=CUDA -DCMAKE_CUDA_ARCHITECTURES=61
 cmake --build build --target all
 ```
 
@@ -209,7 +210,7 @@ cmake --build build --target all
 | Option                               | Value                       | Description                                                                                                |
 | -------------------------------------| --------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `CMAKE_BUILD_TYPE`                   | `Release` / `Debug` / `MinSizeRel` / `RelWithDebInfo` | Select the build configuration for single-target generators such as `make`   |
-| `FLAMEGPU_GPU`                       | `CUDA` / `HIP` / `OFF` | Select the GPU toolkit to use targetting NVIDIA, AMD or no GPUs. Defaults to `CUDA` for backwards compatibility. |
+| `FLAMEGPU_BACKEND`                   | `CUDA` / `HIP` / `OFF`      | Select the GPU toolkit to use targetting NVIDIA, AMD or no GPUs. Defaults to `CUDA` for backwards compatibility. |
 | `CMAKE_CUDA_ARCHITECTURES`           | e.g `60`, `"60;70"`         | [CUDA Compute Capabilities][cuda-CC] to build/optimise for, as a `;` separated list. See [CMAKE_CUDA_ARCHITECTURES][cmake-CCA]. Defaults to a value provided by the NVCC. Alternatively use the `CUDAARCHS` environment variable. |
 | `CMAKE_HIP_ARCHITECTURES`            | e.g `gfx942`, `"gfx942;gfx1100"`         | [HIP/ROCM LLVM target][hip-llvm-target] to build/optimise for, as a `;` separated list. See [CMAKE_HIP_ARCHITECTURES][cmake-CHA]. Defaults to a value appropriate for the `CMAKE_HIP_PLATFORM` |
 | `FLAMEGPU_SEATBELTS`                 | `ON`/`OFF`                  | Enable / Disable additional runtime checks which harm performance but increase usability. Default `ON`     |
@@ -221,12 +222,12 @@ cmake --build build --target all
 | `FLAMEGPU_ENABLE_GTEST_DISCOVER`     | `ON`/`OFF`                  | Run individual CUDA C++ tests as independent `ctest` tests. This dramatically increases test suite runtime. Default `OFF`. |
 | `FLAMEGPU_VISUALISATION`             | `ON`/`OFF`                  | Enable Visualisation. Default `OFF`.                                                                       |
 | `FLAMEGPU_VISUALISATION_ROOT`        | `path/to/vis`               | Provide a path to a local copy of the visualisation repository.                                            |
-| `FLAMEGPU_ENABLE_NVTX`               | `ON`/`OFF`                  | Enable NVTX markers for improved profiling. Default `OFF`                                                  |
+| `FLAMEGPU_ENABLE_PROFILING`          | `ON`/`OFF`                  | Enable NVTX/ROCTx markers for improved profiling. Default `OFF`                                                  |
 | `FLAMEGPU_WARNINGS_AS_ERRORS`        | `ON`/`OFF`                  | Promote compiler/tool warnings to errors are build time. Default `OFF`                                     |
 | `FLAMEGPU_RTC_EXPORT_SOURCES`        | `ON`/`OFF`                  | At runtime, export dynamic RTC files to disk. Useful for debugging RTC models. Default `OFF`               |
 | `FLAMEGPU_RTC_DISK_CACHE`            | `ON`/`OFF`                  | Enable/Disable caching of RTC functions to disk. Default `ON`.                                             |
 | `FLAMEGPU_VERBOSE_PTXAS`             | `ON`/`OFF`                  | Enable verbose PTXAS output during compilation. Default `OFF`.                                             |
-| `FLAMEGPU_CURAND_ENGINE`             | `XORWOW` / `PHILOX` / `MRG` | Select the CUDA random engine. Default `XORWOW`                                                            |
+| `FLAMEGPU_GPURAND_ENGINE`            | `PHILOX` / `XORWOW` / `MRG` | Select the CUDA/HIP random engine. Default `PHILOX`.                                                       |
 | `FLAMEGPU_ENABLE_GLM`                | `ON`/`OFF`                  | Experimental feature for GLM type support within models. Default `OFF`.                                    |
 | `FLAMEGPU_ENABLE_MPI`                | `ON`/`OFF`                  | Enable MPI support for distributed CUDAEnsembles, each MPI worker should have exclusive access to it's GPUs e.g. 1 MPI worker per node. Default `OFF`.                                           |
 | `FLAMEGPU_ENABLE_ADVANCED_API`       | `ON`/`OFF`                  | Enable advanced API functionality (C++ only), providing access to internal sim components for high-performance extensions. No stability guarantees are provided around this interface and the returned objects.  Documentation is limited to that found in the source. Default `OFF`. |
@@ -316,8 +317,6 @@ Several environmental variables are used or required by FLAME GPU 2.
 ### CUDA C++ Test Suites
 
 The test suite for the CUDA/C++ library can be executed using CTest, or by manually running the test executable(s).
-
- can be used to orchestrate running multiple test suites for different aspects of FLAME GPU 2.
 
 The test suite can be executed using [CTest](https://cmake.org/cmake/help/latest/manual/ctest.1.html) by running `ctest`, or `ctest -VV` for verbose output of sub-tests, from the the build directory.
 
@@ -425,3 +424,5 @@ For a full list of known issues pleases see the [Issue Tracker](https://github.c
 
 + Warnings and a loss of performance due to hash collisions in device code ([#356](https://github.com/FLAMEGPU/FLAMEGPU2/issues/356))
 + Multiple known areas where performance can be improved (e.g. [#449](https://github.com/FLAMEGPU/FLAMEGPU2/issues/449), [#402](https://github.com/FLAMEGPU/FLAMEGPU2/issues/402))
++ AMD: RTC & Python not yet supported on AMD GPUs([#1368](https://github.com/FLAMEGPU/FLAMEGPU2/issues/1368))
++ AMD: Fixed block-size of 128 threasd/block used for all kernels due to issues encountered with `hipOccupancyMaxPotentialBlockSize` ([#1387](https://github.com/FLAMEGPU/FLAMEGPU2/issues/1387))

@@ -61,8 +61,8 @@ namespace cub = hipcub;
 #include "flamegpu/util/nvtx.h"
 #include "flamegpu/runtime/agent/DeviceAgentVector_impl.h"
 #include "flamegpu/simulation/detail/CUDAEnvironmentDirectedGraphBuffers.cuh"
-#include "flamegpu/detail/gpu/macros.hpp"
 #include "flamegpu/detail/gpu/types.hpp"
+#include "flamegpu/detail/gpu/cuda_hip_dispatch.hpp"
 #include "flamegpu/detail/cuda.cuh"
 
 namespace flamegpu {
@@ -218,23 +218,23 @@ void CUDAAgent::validateIDCollisions(flamegpu::detail::gpu::Stream_t stream) con
     if (!agentCount) return;
     // Allocate buffers we will use
     id_t * d_keysIn = nullptr, *d_keysOut = nullptr;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_keysIn, sizeof(id_t) * agentCount));
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_keysOut, sizeof(id_t) * agentCount));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_keysIn, sizeof(id_t) * agentCount));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_keysOut, sizeof(id_t) * agentCount));
     // Copy agent IDs to keysIn buff
     ptrdiff_t buffOffset = 0;
     for (const auto& s : state_map) {
         const unsigned int t_size = s.second->getSize();
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(d_keysIn + buffOffset, s.second->getVariablePointer(ID_VARIABLE_NAME), t_size * sizeof(id_t), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyDeviceToDevice), stream));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(d_keysIn + buffOffset, s.second->getVariablePointer(ID_VARIABLE_NAME), t_size * sizeof(id_t), flamegpu::detail::gpu::gpuMemcpyDeviceToDevice, stream));
         buffOffset += t_size;
     }
     // Sort agent ids into d_keysOut
     void* d_temp_storage = nullptr;
     size_t temp_storage_bytes = 0;
     flamegpu::detail::gpuCheck(cub::DeviceRadixSort::SortKeys(d_temp_storage, temp_storage_bytes, d_keysIn, d_keysOut, agentCount, 0, sizeof(id_t) * 8, stream));
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_temp_storage, temp_storage_bytes));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_temp_storage, temp_storage_bytes));
     flamegpu::detail::gpuCheck(cub::DeviceRadixSort::SortKeys(d_temp_storage, temp_storage_bytes, d_keysIn, d_keysOut, agentCount, 0, sizeof(id_t) * 8, stream));
     // Reset d_keysIn
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemsetAsync)(d_keysIn, 0, sizeof(id_t) * agentCount, stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemsetAsync(d_keysIn, 0, sizeof(id_t) * agentCount, stream));
     // Launch a kernel to set flags if keys overlap their neighbour
     const unsigned int blockSize = 1024;
     const unsigned int blocks = ((agentCount-1) / blockSize) + 1;
@@ -246,11 +246,11 @@ void CUDAAgent::validateIDCollisions(flamegpu::detail::gpu::Stream_t stream) con
     if (temp_storage_bytes2 > temp_storage_bytes) {
         flamegpu::detail::gpuCheck(flamegpu::detail::cuda::cudaFree(d_temp_storage));
         temp_storage_bytes = temp_storage_bytes2;
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_temp_storage, temp_storage_bytes));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_temp_storage, temp_storage_bytes));
     }
     flamegpu::detail::gpuCheck(cub::DeviceReduce::Sum(d_temp_storage, temp_storage_bytes, d_keysIn, d_keysOut, agentCount - 1, stream));
     id_t flagsSet = 0;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(&flagsSet, d_keysOut, sizeof(id_t), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyDeviceToHost), stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(&flagsSet, d_keysOut, sizeof(id_t), flamegpu::detail::gpu::gpuMemcpyDeviceToHost, stream));
     // Cleanup
     flamegpu::detail::gpuCheck(flamegpu::detail::cuda::cudaFree(d_temp_storage));
     flamegpu::detail::gpuCheck(flamegpu::detail::cuda::cudaFree(d_keysIn));
@@ -261,7 +261,7 @@ void CUDAAgent::validateIDCollisions(flamegpu::detail::gpu::Stream_t stream) con
             "in CUDAAgent::validateIDCollisions()\n",
             static_cast<unsigned int>(flagsSet), agent_description.name.c_str());
     }
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
 }
 /**
  * Returns the number of alive and active agents in the named state

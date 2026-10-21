@@ -19,7 +19,6 @@
 #include "flamegpu/exception/FLAMEGPUException.h"
 #include "flamegpu/detail/gpu/cuda/compute_capability.cuh"
 #include "flamegpu/util/nvtx.h"
-#include "flamegpu/detail/gpu/macros.hpp"
 
 namespace flamegpu {
 namespace detail {
@@ -387,19 +386,19 @@ std::unique_ptr<jitify2::LinkedProgramData> JitifyCache::buildProgram(
 #endif
 
     // Forward the curand Engine request
-#if defined(FLAMEGPU_CURAND_MRG32k3a)
-    options.push_back(std::string("-DFLAMEGPU_CURAND_MRG32k3a"));
-#elif defined(FLAMEGPU_CURAND_Philox4_32_10)
-    options.push_back(std::string("-DFLAMEGPU_CURAND_Philox4_32_10"));
-#elif defined(FLAMEGPU_CURAND_XORWOW)
-    options.push_back(std::string("-DFLAMEGPU_CURAND_XORWOW"));
+#if defined(FLAMEGPU_GPURAND_MRG32k3a)
+    options.push_back(std::string("-DFLAMEGPU_GPURAND_MRG32k3a"));
+#elif defined(FLAMEGPU_GPURAND_Philox4_32_10)
+    options.push_back(std::string("-DFLAMEGPU_GPURAND_Philox4_32_10"));
+#elif defined(FLAMEGPU_GPURAND_XORWOW)
+    options.push_back(std::string("-DFLAMEGPU_GPURAND_XORWOW"));
 #endif
 
     // Set the cuda compuate capability architecture to optimize / generate for, based on the values supported by the current dynamiclaly linked nvrtc and the device in question.
     std::vector<int> nvrtcArchitectures = detail::gpu::cuda::compute_capability::getNVRTCSupportedComputeCapabilties();
     if (nvrtcArchitectures.size()) {
         int currentDeviceIdx = 0;
-        if (FLAMEGPU_GPU_RUNTIME_SYMBOL(Success) == cudaGetDevice(&currentDeviceIdx)) {
+        if (flamegpu::detail::gpu::gpuSuccess == cudaGetDevice(&currentDeviceIdx)) {
             int arch = detail::gpu::cuda::compute_capability::getComputeCapability(currentDeviceIdx);
             int maxSupportedArch = detail::gpu::cuda::compute_capability::selectAppropraiteComputeCapability(arch, nvrtcArchitectures);
             // only set a nvrtc compilation flag if a usable value was found
@@ -492,9 +491,9 @@ std::unique_ptr<jitify2::KernelData> JitifyCache::loadKernel(const std::string &
     // Detect current compute capability=
     int currentDeviceIdx = 0;
     cudaError_t status = cudaGetDevice(&currentDeviceIdx);
-    const std::string arch = std::to_string((status == FLAMEGPU_GPU_RUNTIME_SYMBOL(Success)) ? detail::gpu::cuda::compute_capability::getComputeCapability(currentDeviceIdx) : 0);
+    const std::string arch = std::to_string((status == flamegpu::detail::gpu::gpuSuccess) ? detail::gpu::cuda::compute_capability::getComputeCapability(currentDeviceIdx) : 0);
     status = cudaRuntimeGetVersion(&currentDeviceIdx);
-    const std::string cuda_version = std::to_string((status == FLAMEGPU_GPU_RUNTIME_SYMBOL(Success)) ? currentDeviceIdx : 0);
+    const std::string cuda_version = std::to_string((status == flamegpu::detail::gpu::gpuSuccess) ? currentDeviceIdx : 0);
     const std::string seatbelts = std::to_string(FLAMEGPU_SEATBELTS);
     // Cat kernel, dynamic header, header version
     const std::string long_reference = kernel_src + dynamic_header;  // Don't need to include rest, they are explicit in short reference/filename
@@ -508,11 +507,11 @@ std::unique_ptr<jitify2::KernelData> JitifyCache::loadKernel(const std::string &
 #ifdef FLAMEGPU_USE_GLM
         "glm_" +
 #endif
-#if defined(FLAMEGPU_CURAND_MRG32k3a)
+#if defined(FLAMEGPU_GPURAND_MRG32k3a)
         "MRG_" +
-#elif defined(FLAMEGPU_CURAND_Philox4_32_10)
+#elif defined(FLAMEGPU_GPURAND_Philox4_32_10)
         "PHILOX_" +
-#elif defined(FLAMEGPU_CURAND_XORWOW)
+#elif defined(FLAMEGPU_GPURAND_XORWOW)
         "XORWOW_" +
 #endif
         // Use jitify hash methods for consistent hashing between OSs

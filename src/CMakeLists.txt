@@ -65,10 +65,10 @@ option(FLAMEGPU_SEATBELTS "Enable runtime checks which harm performance for rele
 
 # Option to enable/disable building the flamegpu visualiser into the flamegpu
 option(FLAMEGPU_VISUALISATION "Enable FLAMEGPU visualisation support" OFF)
-# FLAMEGPU_VISUALISATION is not currently compatible with FLAMEGPU_GPU=HIP
-if (FLAMEGPU_VISUALISATION AND FLAMEGPU_GPU STREQUAL "HIP")
+# FLAMEGPU_VISUALISATION is not currently compatible with FLAMEGPU_BACKEND=HIP
+if (FLAMEGPU_VISUALISATION AND FLAMEGPU_BACKEND STREQUAL "HIP")
     message(FATAL_ERROR
-        "  FLAMEGPU_VISUALISATION is not currently compatible with FLAMEGPU_GPU=${FLAMEGPU_GPU}.\n"
+        "  FLAMEGPU_VISUALISATION is not currently compatible with FLAMEGPU_BACKEND=${FLAMEGPU_BACKEND}.\n"
         "  See https://github.com/FLAMEGPU/FLAMEGPU2/issues/1369 for more information.\n"
     )
 endif()
@@ -91,10 +91,10 @@ unset(FLAMEGPU_ENABLE_LINT_FLAMEGPU_DEFAULT)
 
 # Option to enable/disable MPI support
 option(FLAMEGPU_ENABLE_MPI "Enable MPI support for distributed ensembles" OFF)
-# FLAMEGPU_ENABLE_MPI is not currently compatible with FLAMEGPU_GPU=HIP
-if (FLAMEGPU_ENABLE_MPI AND FLAMEGPU_GPU STREQUAL "HIP")
+# FLAMEGPU_ENABLE_MPI is not currently compatible with FLAMEGPU_BACKEND=HIP
+if (FLAMEGPU_ENABLE_MPI AND FLAMEGPU_BACKEND STREQUAL "HIP")
     message(FATAL_ERROR
-        "  FLAMEGPU_ENABLE_MPI is not currently compatible with FLAMEGPU_GPU=${FLAMEGPU_GPU}.\n"
+        "  FLAMEGPU_ENABLE_MPI is not currently compatible with FLAMEGPU_BACKEND=${FLAMEGPU_BACKEND}.\n"
         "  See https://github.com/FLAMEGPU/FLAMEGPU2/issues/1371 for more information.\n"
     )
 endif()
@@ -285,13 +285,14 @@ SET(SRC_INCLUDE
     ${FLAMEGPU_ROOT}/include/flamegpu/util/StringPair.h
     ${FLAMEGPU_ROOT}/include/flamegpu/detail/gpu/macros.hpp
     ${FLAMEGPU_ROOT}/include/flamegpu/detail/gpu/types.hpp
+    ${FLAMEGPU_ROOT}/include/flamegpu/detail/gpu/cuda_hip_dispatch.hpp
     ${FLAMEGPU_ROOT}/include/flamegpu/detail/gpu/gpu_api_error_checking.cuh
     ${FLAMEGPU_ROOT}/include/flamegpu/detail/gpu/device_name.hpp
     ${FLAMEGPU_ROOT}/include/flamegpu/detail/gpu/cuda/compute_capability.cuh
     ${FLAMEGPU_ROOT}/include/flamegpu/detail/Any.h
     ${FLAMEGPU_ROOT}/include/flamegpu/detail/demangle.h
     ${FLAMEGPU_ROOT}/include/flamegpu/detail/type_decode.h
-    ${FLAMEGPU_ROOT}/include/flamegpu/detail/curand.cuh
+    ${FLAMEGPU_ROOT}/include/flamegpu/detail/gpu/rand.cuh
     ${FLAMEGPU_ROOT}/include/flamegpu/detail/wddm.cuh
     ${FLAMEGPU_ROOT}/include/flamegpu/detail/CUDAEventTimer.cuh
     ${FLAMEGPU_ROOT}/include/flamegpu/detail/cuda.cuh
@@ -564,18 +565,18 @@ else()
     target_compile_definitions(${PROJECT_NAME} PUBLIC $<IF:$<CONFIG:Debug>,FLAMEGPU_SEATBELTS=1,FLAMEGPU_SEATBELTS=0>)
 endif()
 
-# Select the curand engine to use for FLAMEGPU, used in include, so must match the library build (PUBLIC)
-string(TOUPPER FLAMEGPU_CURAND_ENGINE FLAMEGPU_CURAND_ENGINE_UPPER)
-if(${FLAMEGPU_CURAND_ENGINE_UPPER} STREQUAL "MRG")
-    target_compile_definitions(${PROJECT_NAME} PUBLIC FLAMEGPU_CURAND_MRG32k3a)
-elseif(${FLAMEGPU_CURAND_ENGINE_UPPER} STREQUAL "PHILOX")
-    target_compile_definitions(${PROJECT_NAME} PUBLIC FLAMEGPU_CURAND_Philox4_32_10)
-elseif(${FLAMEGPU_CURAND_ENGINE_UPPER} STREQUAL "XORWOW")
-    target_compile_definitions(${PROJECT_NAME} PUBLIC FLAMEGPU_CURAND_XORWOW)
-elseif(DEFINED FLAMEGPU_CURAND_ENGINE)
-    message(FATAL_ERROR "${FLAMEGPU_CURAND_ENGINE} is not a suitable value of FLAMEGPU_CURAND_ENGINE\nOptions: \"MRG\", \"PHILOX\", \"XORWOW\"")
+# Select the cu/hiprand engine to use for FLAMEGPU, used in include, so must match the library build (PUBLIC)
+string(TOUPPER "${FLAMEGPU_GPURAND_ENGINE}" FLAMEGPU_GPURAND_ENGINE_UPPER)
+if(${FLAMEGPU_GPURAND_ENGINE_UPPER} STREQUAL "MRG")
+    target_compile_definitions(${PROJECT_NAME} PUBLIC FLAMEGPU_GPURAND_MRG32k3a)
+elseif(${FLAMEGPU_GPURAND_ENGINE_UPPER} STREQUAL "PHILOX")
+    target_compile_definitions(${PROJECT_NAME} PUBLIC FLAMEGPU_GPURAND_Philox4_32_10)
+elseif(${FLAMEGPU_GPURAND_ENGINE_UPPER} STREQUAL "XORWOW")
+    target_compile_definitions(${PROJECT_NAME} PUBLIC FLAMEGPU_GPURAND_XORWOW)
+elseif(DEFINED FLAMEGPU_GPURAND_ENGINE)
+    message(FATAL_ERROR "${FLAMEGPU_GPURAND_ENGINE} is not a suitable value of FLAMEGPU_GPURAND_ENGINE\nOptions: \"MRG\", \"PHILOX\", \"XORWOW\"")
 endif()
-unset(FLAMEGPU_CURAND_ENGINE_UPPER)
+unset(FLAMEGPU_GPURAND_ENGINE_UPPER)
 
 # Telemetry (perform this check here are not in common as it only effects the library build)
 if (FLAMEGPU_SHARE_USAGE_STATISTICS)
@@ -705,7 +706,7 @@ if(CMAKE_HIP_COMPILER_LOADED)
 endif()
 
 if(CMAKE_CUDA_COMPILER_LOADED)
-    if(FLAMEGPU_ENABLE_NVTX AND TARGET NVTX::nvtx)
+    if(FLAMEGPU_ENABLE_PROFILING AND TARGET NVTX::nvtx)
         target_link_libraries(${PROJECT_NAME} PUBLIC NVTX::nvtx)
         # Get the version to set a definition value (req CMake >= 3.19)
         get_target_property(nvtxversion NVTX::nvtx VERSION)
@@ -714,7 +715,7 @@ if(CMAKE_CUDA_COMPILER_LOADED)
     endif()
 endif()
 if(CMAKE_HIP_COMPILER_LOADED)
-    if(FLAMEGPU_ENABLE_NVTX AND TARGET rocprofiler-sdk-roctx::rocprofiler-sdk-roctx)
+    if(FLAMEGPU_ENABLE_PROFILING AND TARGET rocprofiler-sdk-roctx::rocprofiler-sdk-roctx)
         target_link_libraries(${PROJECT_NAME} PUBLIC rocprofiler-sdk-roctx::rocprofiler-sdk-roctx)
         # Todo: Verify that rocprofiler-sdk-roctx does have the NVTXv3 interface, and/or remove v1 support and this variable.
         target_compile_definitions(${PROJECT_NAME} PUBLIC "FLAMEGPU_USE_NVTX")

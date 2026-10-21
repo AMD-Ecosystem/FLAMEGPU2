@@ -13,8 +13,8 @@
 
 #include "flamegpu/detail/gpu/gpu_api_error_checking.cuh"
 #include "flamegpu/util/nvtx.h"
-#include "flamegpu/detail/gpu/macros.hpp"
 #include "flamegpu/detail/gpu/types.hpp"
+#include "flamegpu/detail/gpu/cuda_hip_dispatch.hpp"
 #include "flamegpu/detail/cuda.cuh"
 
 namespace flamegpu {
@@ -51,7 +51,7 @@ void HostCurve::initialiseDevice() {
     // Don't lock mutex here, do it in the calling method
     if (!d_curve_table) {
         // get a host pointer to d_hashes and d_variables
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_curve_table, sizeof(CurveTable)));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_curve_table, sizeof(CurveTable)));
     }
 }
 
@@ -165,7 +165,7 @@ void HostCurve::updateDevice_async(const flamegpu::detail::gpu::Stream_t stream)
     // Initialise the device (if required)
     assert(d_curve_table);  // No reason for this to ever fail.
     // Copy
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(d_curve_table, &h_curve_table, sizeof(CurveTable), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice), stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(d_curve_table, &h_curve_table, sizeof(CurveTable), flamegpu::detail::gpu::gpuMemcpyHostToDevice, stream));
 }
 const CurveTable *HostCurve::getDevicePtr() const {
     return d_curve_table;

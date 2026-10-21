@@ -8,8 +8,8 @@
 #include <unordered_map>
 
 #include "flamegpu/simulation/detail/CUDAScatter.cuh"
-#include "flamegpu/detail/gpu/macros.hpp"
 #include "flamegpu/detail/gpu/types.hpp"
+#include "flamegpu/detail/gpu/cuda_hip_dispatch.hpp"
 #include "flamegpu/detail/cuda.cuh"
 
 namespace flamegpu {
@@ -94,23 +94,23 @@ void CUDAFatAgentStateList::resize(const unsigned int minSize, const bool retain
         // Free old swap buffer
         flamegpu::detail::gpuCheck(flamegpu::detail::cuda::cudaFree(buff->data_swap));
         // Allocate new buffer to swap
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&buff->data_swap, buff_size));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&buff->data_swap, buff_size));
         // Copy old data to new buffer in swap
         if (retainData && buff->data) {
             const size_t active_len = aliveAgents * var_size;
             // const size_t inactive_len = (newSize - aliveAgents) * var_size;
             // Copy across old data (TODO: We could improve this by doing a scatter for all variables at once)
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(buff->data_swap, buff->data, active_len, FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyDeviceToDevice), stream));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(buff->data_swap, buff->data, active_len, flamegpu::detail::gpu::gpuMemcpyDeviceToDevice, stream));
             // Zero remaining new data (This will be overwritten before use, so redundant)
-            // flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemsetAsync)(reinterpret_cast<char*>(buff->data_swap) + active_len, 0, inactive_len, stream));
+            // flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemsetAsync(reinterpret_cast<char*>(buff->data_swap) + active_len, 0, inactive_len, stream));
         } else {
             // Zero remaining new data (This will be overwritten before use, so redundant)
-            // flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemsetAsync)(buff->data_swap, 0, buff_size, stream));
+            // flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemsetAsync(buff->data_swap, 0, buff_size, stream));
         }
     }
     if (retainData) {
         // Ensure copies have finished, before we free the buffers!
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
     }
     for (auto& buff : variables_unique) {
         const size_t var_size = buff->type_size * buff->elements;
@@ -120,7 +120,7 @@ void CUDAFatAgentStateList::resize(const unsigned int minSize, const bool retain
         // Free old swap buffer
         flamegpu::detail::gpuCheck(flamegpu::detail::cuda::cudaFree(buff->data_swap));
         // Allocate new buffer to swap
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&buff->data_swap, buff_size));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&buff->data_swap, buff_size));
         // Update condition list
         assert(disabledAgents == 0);
         buff->data_condition = buff->data;

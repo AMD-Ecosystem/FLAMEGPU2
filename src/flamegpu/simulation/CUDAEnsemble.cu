@@ -31,14 +31,10 @@
 #include "flamegpu/simulation/LogFrame.h"
 #include "flamegpu/simulation/detail/SimLogger.h"
 #include "flamegpu/io/Telemetry.h"
-#include "flamegpu/detail/gpu/macros.hpp"
 #include "flamegpu/detail/gpu/types.hpp"
 #include "flamegpu/detail/gpu/device_name.hpp"
 #include "flamegpu/detail/cuda.cuh"
 
-#ifdef _MSC_VER
-#include <windows.h>
-#endif
 
 namespace flamegpu {
 CUDAEnsemble::EnsembleConfig::EnsembleConfig()
@@ -146,8 +142,8 @@ unsigned int CUDAEnsemble::simulate(const RunPlanVector& plans) {
     // Workout how many devices and runner we will be executing
     // if MPI is enabled, This will throw exceptions if any rank has 0 GPUs visible, prior to device allocation preventing issues where rank 0 would not be participating.
     int device_count = -1;
-    flamegpu::detail::gpu::Error_t cudaStatus = FLAMEGPU_GPU_RUNTIME_SYMBOL(GetDeviceCount)(&device_count);
-    if (cudaStatus != FLAMEGPU_GPU_RUNTIME_SYMBOL(Success)) {
+    flamegpu::detail::gpu::Error_t cudaStatus = flamegpu::detail::gpu::gpuGetDeviceCount(&device_count);
+    if (cudaStatus != flamegpu::detail::gpu::gpuSuccess) {
         THROW exception::InvalidCUDAdevice("Error finding CUDA devices!  Do you have a CUDA-capable GPU installed?, in CUDAEnsemble::simulate()");
     }
     if (device_count == 0) {
@@ -193,12 +189,12 @@ unsigned int CUDAEnsemble::simulate(const RunPlanVector& plans) {
             --d;
         } else {
             // Initialise the context on the device
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(SetDevice)(*d));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuSetDevice(*d));
             flamegpu::detail::gpuCheck(flamegpu::detail::cuda::cudaFree(nullptr));
         }
     }
     // Return to device 0 (or check original device first?)
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(SetDevice)(0));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuSetDevice(0));
 
     // If there are no devices left (and mpi is not being used), we need to error as the work cannot be executed.
 #ifndef FLAMEGPU_ENABLE_MPI
@@ -456,8 +452,11 @@ unsigned int CUDAEnsemble::simulate(const RunPlanVector& plans) {
         payload_items["GPUDevices"] = flamegpu::detail::gpu::getDeviceNames(config.devices) + remote_device_names;
 #endif
         payload_items["SimTime(s)"] = std::to_string(ensemble_elapsed_time);
-#if defined(__CUDACC_VER_MAJOR__) && defined(__CUDACC_VER_MINOR__) && defined(__CUDACC_VER_BUILD__)
+#if defined(FLAMEGPU_USE_CUDA) && defined(__CUDACC_VER_MAJOR__) && defined(__CUDACC_VER_MINOR__) && defined(__CUDACC_VER_BUILD__)
         payload_items["NVCCVersion"] = std::to_string(__CUDACC_VER_MAJOR__) + "." + std::to_string(__CUDACC_VER_MINOR__) + "." + std::to_string(__CUDACC_VER_BUILD__);
+#endif
+#if defined(FLAMEGPU_USE_HIP) && defined(HIP_VERSION_MAJOR) && defined(HIP_VERSION_MINOR) && defined(HIP_VERSION_PATCH)
+        payload_items["HIPVersion"] = std::to_string(HIP_VERSION_MAJOR) + "." + std::to_string(HIP_VERSION_MINOR) + "." + std::to_string(HIP_VERSION_PATCH);
 #endif
         // Add the ensemble size to the ensemble telemetry payload
         payload_items["PlansSize"] = std::to_string(plans.size());
@@ -576,7 +575,7 @@ int CUDAEnsemble::checkArgs(int argc, const char** argv) {
                 device_string.erase(0, pos + 1);
             }
             int ct = -1;
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(GetDeviceCount)(&ct));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuGetDeviceCount(&ct));
             if (max_id >= ct) {
                 fprintf(stderr, "Device id %u exceeds available CUDA devices %d\n", max_id, ct);
                 printHelp(argv[0]);

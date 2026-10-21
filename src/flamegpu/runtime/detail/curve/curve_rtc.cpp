@@ -9,7 +9,6 @@
 #include "flamegpu/detail/gpu/gpu_api_error_checking.cuh"
 #include "flamegpu/simulation/detail/EnvironmentManager.cuh"
 #include "flamegpu/detail/demangle.h"
-#include "flamegpu/detail/gpu/macros.hpp"
 #include "flamegpu/detail/gpu/types.hpp"
 #include "flamegpu/detail/cuda.cuh"
 
@@ -1406,7 +1405,7 @@ void CurveRTCHost::initDataBuffer() {
         THROW exception::InvalidOperation("CurveRTCHost::initDataBuffer() should only be called once, during the init chain.\n");
     }
     // Alloc buffer
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(HostAlloc)(&h_data_buffer, data_buffer_size, FLAMEGPU_GPU_RUNTIME_SYMBOL(HostAllocDefault)));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuHostAlloc(&h_data_buffer, data_buffer_size, flamegpu::detail::gpu::gpuHostAllocDefault));
     // Notify all variables of their ptr to store data in cache
     size_t ct = 0;
     for (auto &element : agent_variables) {

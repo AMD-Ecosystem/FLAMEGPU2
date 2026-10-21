@@ -11,8 +11,8 @@
 #include <source_location>
 #include <string>
 #include "flamegpu/exception/FLAMEGPUException.h"
-#include "flamegpu/detail/gpu/macros.hpp"
 #include "flamegpu/detail/gpu/types.hpp"
+#include "flamegpu/detail/gpu/cuda_hip_dispatch.hpp"
 
 namespace flamegpu {
 namespace detail {
@@ -25,8 +25,8 @@ namespace detail {
  * @throws CUDAError If code != cudaSuccess / hipSuccess
  */
 inline void gpuAssert(flamegpu::detail::gpu::Error_t code, const char *file, int line) {
-    if (code != FLAMEGPU_GPU_RUNTIME_SYMBOL(Success)) {
-        THROW exception::CUDAError("CUDA Error: %s(%d): %s %s", file, line, FLAMEGPU_GPU_RUNTIME_SYMBOL(GetErrorName)(code), FLAMEGPU_GPU_RUNTIME_SYMBOL(GetErrorString)(code));
+    if (code != flamegpu::detail::gpu::gpuSuccess) {
+        THROW exception::CUDAError("CUDA Error: %s(%d): %s %s", file, line, flamegpu::detail::gpu::gpuGetErrorName(code), flamegpu::detail::gpu::gpuGetErrorString(code));
     }
 }
 
@@ -56,9 +56,9 @@ inline void gpuAssert(CUresult code, const char* file, int line) {
   */
 inline void gpuLaunchAssert(const char *file, int line) {
 #ifdef _DEBUG
-    gpuAssert(FLAMEGPU_GPU_RUNTIME_SYMBOL(DeviceSynchronize)(), file, line);
+    gpuAssert(flamegpu::detail::gpu::gpuDeviceSynchronize(), file, line);
 #endif
-    gpuAssert(FLAMEGPU_GPU_RUNTIME_SYMBOL(PeekAtLastError)(), file, line);
+    gpuAssert(flamegpu::detail::gpu::gpuPeekAtLastError(), file, line);
 }
 
 /**

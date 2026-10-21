@@ -6,8 +6,8 @@
 #include "flamegpu/runtime/messaging/MessageSpatial3D/MessageSpatial3DDevice.cuh"
 #include "flamegpu/detail/numeric.h"
 #include "flamegpu/simulation/detail/CUDAScatter.cuh"
-#include "flamegpu/detail/gpu/macros.hpp"
 #include "flamegpu/detail/gpu/types.hpp"
+#include "flamegpu/detail/gpu/cuda_hip_dispatch.hpp"
 #include "flamegpu/detail/cuda.cuh"
 
 #ifdef FLAMEGPU_USE_CUDA
@@ -84,17 +84,17 @@ __global__ void atomicHistogram3D(
 void MessageSpatial3D::CUDAModelHandler::init(detail::CUDAScatter &, unsigned int, flamegpu::detail::gpu::Stream_t stream) {
     allocateMetaDataDevicePtr(stream);
     // Set PBM to 0
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemsetAsync)(hd_data.PBM, 0x00000000, (binCount + 1) * sizeof(unsigned int), stream));
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));  // This could probably be skipped/delayed safely
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemsetAsync(hd_data.PBM, 0x00000000, (binCount + 1) * sizeof(unsigned int), stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));  // This could probably be skipped/delayed safely
 }
 
 void MessageSpatial3D::CUDAModelHandler::allocateMetaDataDevicePtr(flamegpu::detail::gpu::Stream_t stream) {
     if (d_data == nullptr) {
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_histogram, (binCount + 1) * sizeof(unsigned int)));
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&hd_data.PBM, (binCount + 1) * sizeof(unsigned int)));
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_data, sizeof(MetaData)));
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(d_data, &hd_data, sizeof(MetaData), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice), stream));
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_histogram, (binCount + 1) * sizeof(unsigned int)));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&hd_data.PBM, (binCount + 1) * sizeof(unsigned int)));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_data, sizeof(MetaData)));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(d_data, &hd_data, sizeof(MetaData), flamegpu::detail::gpu::gpuMemcpyHostToDevice, stream));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
         resizeCubTemp(stream);
     }
 }
@@ -124,15 +124,15 @@ void MessageSpatial3D::CUDAModelHandler::buildIndex(detail::CUDAScatter &scatter
     flamegpu::util::nvtx::Range range{"MessageSpatial3D::CUDAModelHandler::buildIndex"};
     const unsigned int MESSAGE_COUNT = this->sim_message.getMessageCount();
     if (!MESSAGE_COUNT) {
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemsetAsync)(hd_data.PBM, 0x00000000, (binCount + 1) * sizeof(unsigned int), stream));
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemsetAsync(hd_data.PBM, 0x00000000, (binCount + 1) * sizeof(unsigned int), stream));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
         return;
     }
     resizeKeysVals(this->sim_message.getMaximumListSize());  // Resize based on allocated amount rather than message count
     {  // Build atomic histogram
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemsetAsync)(d_histogram, 0x00000000, (binCount + 1) * sizeof(unsigned int), stream));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemsetAsync(d_histogram, 0x00000000, (binCount + 1) * sizeof(unsigned int), stream));
         int blockSize;  // The launch configurator returned block size
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(OccupancyMaxActiveBlocksPerMultiprocessor)(&blockSize, atomicHistogram3D, 32, 0));  // Randomly 32
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuOccupancyMaxActiveBlocksPerMultiprocessor(&blockSize, atomicHistogram3D, 32, 0));  // Randomly 32
                                                                                                          // Round up according to array size
         int gridSize = (MESSAGE_COUNT + blockSize - 1) / blockSize;
         atomicHistogram3D <<<gridSize, blockSize, 0, stream >>>(d_data, d_keys, d_vals, d_histogram, MESSAGE_COUNT,
@@ -147,7 +147,7 @@ void MessageSpatial3D::CUDAModelHandler::buildIndex(detail::CUDAScatter &scatter
        // Copy messages from d_messages to d_messages_swap, in hash order
         scatter.pbm_reorder(streamId, stream, this->sim_message.getMessageData().variables, this->sim_message.getReadList(), this->sim_message.getWriteList(), MESSAGE_COUNT, d_keys, d_vals, hd_data.PBM);
         this->sim_message.swap();  // Stream id is unused here
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));  // Not striclty neceesary while pbm_reorder is synchronous.
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));  // Not striclty neceesary while pbm_reorder is synchronous.
     }
     {  // Fill PBM and Message Texture Buffers
        // flamegpu::detail::gpuCheck(cudaBindTexture(nullptr, d_texMessages, d_agents, sizeof(glm::vec4) * MESSAGE_COUNT));
@@ -163,7 +163,7 @@ void MessageSpatial3D::CUDAModelHandler::resizeCubTemp(flamegpu::detail::gpu::St
             flamegpu::detail::gpuCheck(flamegpu::detail::cuda::cudaFree(d_CUB_temp_storage));
         }
         d_CUB_temp_storage_bytes = bytesCheck;
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_CUB_temp_storage, d_CUB_temp_storage_bytes));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_CUB_temp_storage, d_CUB_temp_storage_bytes));
     }
 }
 
@@ -175,8 +175,8 @@ void MessageSpatial3D::CUDAModelHandler::resizeKeysVals(const unsigned int newSi
             flamegpu::detail::gpuCheck(flamegpu::detail::cuda::cudaFree(d_vals));
         }
         d_keys_vals_storage_bytes = bytesCheck;
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_keys, d_keys_vals_storage_bytes));
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_vals, d_keys_vals_storage_bytes));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_keys, d_keys_vals_storage_bytes));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_vals, d_keys_vals_storage_bytes));
     }
 }
 /// <summary>

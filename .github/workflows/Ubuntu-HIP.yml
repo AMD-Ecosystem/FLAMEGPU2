@@ -46,10 +46,9 @@ jobs:
           - name: "Release"
             config: "Release"
             SEATBELTS: "ON"
-          # Temp disabled to keep CI smaller
-          # - name: "Beltsoff"
-          #   config: "Release"
-          #   SEATBELTS: "OFF"
+          - name: "Beltsoff"
+            config: "Release"
+            SEATBELTS: "OFF"
 
     # Name the job based on matrix/env options
     name: "build (${{ matrix.compilers.hip }}, ${{ matrix.config.name }}, ${{ matrix.compilers.os }})"
@@ -71,7 +70,7 @@ jobs:
       FLAMEGPU_SEATBELTS: ${{ matrix.config.SEATBELTS }}
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v6
 
     - name: Install HIP
       if: ${{ startswith(env.OS, 'ubuntu') && env.HIP != '' }}
@@ -98,7 +97,7 @@ jobs:
         -Werror=dev
         -DCMAKE_WARN_DEPRECATED="OFF"
         -DFLAMEGPU_WARNINGS_AS_ERRORS="ON"
-        -DFLAMEGPU_GPU="HIP"
+        -DFLAMEGPU_BACKEND="HIP"
         -DCMAKE_HIP_ARCHITECTURES="${{ env.HIP_ARCH }}"
         -DFLAMEGPU_SEATBELTS="${{ env.FLAMEGPU_SEATBELTS }}"
         -DFLAMEGPU_BUILD_TESTS="${{ env.FLAMEGPU_BUILD_TESTS }}"
@@ -131,7 +130,7 @@ jobs:
         -DCMAKE_WARN_DEPRECATED="OFF"
         -DFLAMEGPU_WARNINGS_AS_ERRORS="ON"
         -DFLAMEGPU_SEATBELTS="${{ env.FLAMEGPU_SEATBELTS }}"
-        -DFLAMEGPU_GPU="HIP"
+        -DFLAMEGPU_BACKEND="HIP"
         -DCMAKE_HIP_ARCHITECTURES="${{ env.HIP_ARCH }}"
 
     - name: Build Individual example

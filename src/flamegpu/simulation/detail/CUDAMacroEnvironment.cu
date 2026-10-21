@@ -10,8 +10,8 @@
 #include "flamegpu/model/AgentFunctionData.cuh"
 #include "flamegpu/model/SubEnvironmentData.h"
 #include "flamegpu/runtime/detail/curve/curve_rtc.cuh"
-#include "flamegpu/detail/gpu/macros.hpp"
 #include "flamegpu/detail/gpu/types.hpp"
+#include "flamegpu/detail/gpu/cuda_hip_dispatch.hpp"
 #include "flamegpu/detail/cuda.cuh"
 
 namespace flamegpu {
@@ -36,11 +36,11 @@ void CUDAMacroEnvironment::init(flamegpu::detail::gpu::Stream_t _stream) {
 #if !defined(FLAMEGPU_SEATBELTS) || FLAMEGPU_SEATBELTS
             buffer_size += sizeof(unsigned int);  // Extra uint is used as read-write flag by seatbelts
 #endif
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&prop.second.d_ptr, buffer_size));
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemsetAsync)(prop.second.d_ptr, 0, buffer_size, _stream));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&prop.second.d_ptr, buffer_size));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemsetAsync(prop.second.d_ptr, 0, buffer_size, _stream));
         }
     }
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(_stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(_stream));
 }
 
 void CUDAMacroEnvironment::init(const SubEnvironmentData& mapping, std::shared_ptr<const detail::CUDAMacroEnvironment> master_macro_env, flamegpu::detail::gpu::Stream_t _stream) {
@@ -59,8 +59,8 @@ void CUDAMacroEnvironment::init(const SubEnvironmentData& mapping, std::shared_p
 #if !defined(FLAMEGPU_SEATBELTS) || FLAMEGPU_SEATBELTS
                     buffer_size += sizeof(unsigned int);  // Extra uint is used as read-write flag by seatbelts
 #endif
-                    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&prop.second.d_ptr, buffer_size));
-                    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemsetAsync)(prop.second.d_ptr, 0, buffer_size, _stream));
+                    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&prop.second.d_ptr, buffer_size));
+                    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemsetAsync(prop.second.d_ptr, 0, buffer_size, _stream));
             } else {
                 // If it's a mapped sub macro property
                 auto mmp = master_macro_env->properties.find(sub->second);
@@ -78,7 +78,7 @@ void CUDAMacroEnvironment::init(const SubEnvironmentData& mapping, std::shared_p
             }
         }
     }
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(_stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(_stream));
 }
 void CUDAMacroEnvironment::free() {
     for (auto& prop : properties) {
@@ -129,12 +129,12 @@ void CUDAMacroEnvironment::resetFlagsAsync(const std::vector<flamegpu::detail::g
                 * prop.second.elements[1]
                 * prop.second.elements[2]
                 * prop.second.elements[3];
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemsetAsync)(static_cast<char*>(prop.second.d_ptr) + buffer_size, 0 , sizeof(unsigned int), streams[i++%streams.size()]));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemsetAsync(static_cast<char*>(prop.second.d_ptr) + buffer_size, 0 , sizeof(unsigned int), streams[i++%streams.size()]));
         }
     }
     // Disable the sync here, users must sync themselves
     // if (properties.size()) {
-//      flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(DeviceSynchronize)());
+//      flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuDeviceSynchronize());
     // }
 }
 bool CUDAMacroEnvironment::getDeviceReadFlag(const std::string& property_name) {
@@ -150,8 +150,8 @@ bool CUDAMacroEnvironment::getDeviceReadFlag(const std::string& property_name) {
         * prop->second.elements[2]
         * prop->second.elements[3];
     unsigned int ret = 0;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(&ret, static_cast<char*>(prop->second.d_ptr) + buffer_size, sizeof(unsigned int), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyDeviceToHost), stream));
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(&ret, static_cast<char*>(prop->second.d_ptr) + buffer_size, sizeof(unsigned int), flamegpu::detail::gpu::gpuMemcpyDeviceToHost, stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
     return (ret & 1u << 0);
 }
 bool CUDAMacroEnvironment::getDeviceWriteFlag(const std::string& property_name) {
@@ -167,8 +167,8 @@ bool CUDAMacroEnvironment::getDeviceWriteFlag(const std::string& property_name) 
         * prop->second.elements[2]
         * prop->second.elements[3];
     unsigned int ret = 0;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(&ret, static_cast<char*>(prop->second.d_ptr) + buffer_size, sizeof(unsigned int), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyDeviceToHost), stream));
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(&ret, static_cast<char*>(prop->second.d_ptr) + buffer_size, sizeof(unsigned int), flamegpu::detail::gpu::gpuMemcpyDeviceToHost, stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
     return (ret & 1u << 1);
 }
 unsigned int CUDAMacroEnvironment::getDeviceRWFlags(const std::string& property_name) {
@@ -184,8 +184,8 @@ unsigned int CUDAMacroEnvironment::getDeviceRWFlags(const std::string& property_
         * prop->second.elements[2]
         * prop->second.elements[3];
     unsigned int ret = 0;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(&ret, static_cast<char*>(prop->second.d_ptr) + buffer_size, sizeof(unsigned int), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyDeviceToHost), stream));
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(&ret, static_cast<char*>(prop->second.d_ptr) + buffer_size, sizeof(unsigned int), flamegpu::detail::gpu::gpuMemcpyDeviceToHost, stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
     return ret;
 }
 #endif

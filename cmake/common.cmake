@@ -58,9 +58,25 @@ endif()
 set(CMAKE_SKIP_INSTALL_RULES TRUE)
 set(CMAKE_INSTALL_PREFIX "${CMAKE_INSTALL_PREFIX}" CACHE INTERNAL "" FORCE)
 
-# Option to enable/disable NVTX markers for improved profiling
-# Todo: generic NVTX/ROCTx flag instead. Deprecating this one? 
-option(FLAMEGPU_ENABLE_NVTX "Build with NVTX markers enabled" OFF)
+# Option to enable/disable NVTX/ROCTx markers for improved profiling
+option(FLAMEGPU_ENABLE_PROFILING "Build with profiling markers (NVTX or ROCTx) enabled" OFF)
+# Deprecated old option
+option(FLAMEGPU_ENABLE_NVTX "Deprecated: Build with NVTX markers enabled" OFF)
+if (FLAMEGPU_ENABLE_NVTX)
+    # Warn once per configuration about this being deprecated if set
+    if(NOT FLAMEGPU_DEPRECATED_NVTX_WARNED)
+        message(DEPRECATION 
+            "  FLAMEGPU_ENABLE_NVTX is deprecated and will be removed in a future release.\n"
+            "  Please use FLAMEGPU_ENABLE_PROFILING instead."
+        )
+    endif()
+    set(FLAMEGPU_DEPRECATED_NVTX_WARNED TRUE PARENT_SCOPE)
+    # Set the non-deprecated variable to ON
+    set(FLAMEGPU_ENABLE_PROFILING ON CACHE BOOL "" FORCE)
+    # Set the deprecated variable to OFF
+    set(FLAMEGPU_ENABLE_NVTX OFF CACHE BOOL "" FORCE)
+endif()
+mark_as_advanced(FLAMEGPU_ENABLE_NVTX)
 
 # Option to enable verbose PTXAS output (CUDA Only)
 option(FLAMEGPU_VERBOSE_PTXAS "Enable verbose PTXAS output (CUDA only)" OFF)
@@ -69,11 +85,34 @@ mark_as_advanced(FLAMEGPU_VERBOSE_PTXAS)
 # Option to promote compilation warnings to error, useful for strict CI
 option(FLAMEGPU_WARNINGS_AS_ERRORS "Promote compilation warnings to errors" OFF)
 
-# Option to change curand engine used for CUDA random generation
-# Todo: should FLAMEGPU_CURAND_ENGINGE be renamed? This would be a breaking change though...
-set(FLAMEGPU_CURAND_ENGINE "PHILOX" CACHE STRING "The curand engine to use. Suitable options: \"PHILOX\", \"XORWOW\", \"MRG\"")
-set_property(CACHE FLAMEGPU_CURAND_ENGINE PROPERTY STRINGS PHILOX XORWOW MRG)
-mark_as_advanced(FLAMEGPU_CURAND_ENGINE)
+# Option to change cu/hiprand engine used for GPU random number generation
+set(_FLAMEGPU_GPURAND_ENGINE_OPTIONS "PHILOX;XORWOW;MRG")
+set(FLAMEGPU_GPURAND_ENGINE "PHILOX" CACHE STRING "The cu/hiprand engine to use. Suitable options: ${_FLAMEGPU_GPURAND_ENGINE_OPTIONS}.")
+set_property(CACHE FLAMEGPU_GPURAND_ENGINE PROPERTY STRINGS ${_FLAMEGPU_GPURAND_ENGINE_OPTIONS})
+mark_as_advanced(FLAMEGPU_GPURAND_ENGINE)
+
+# Handle deprecation of FLAMEGPU_CURAND_ENGINE
+if (DEFINED CACHE{FLAMEGPU_CURAND_ENGINE})
+    # Warn once per configuration
+    if (NOT FLAMEGPU_DEPRECATED_CURAND_ENGINE_WARNED)
+        message(DEPRECATION 
+            "  FLAMEGPU_CURAND_ENGINE is deprecated and will be removed in a future release.\n"
+            "  Please use FLAMEGPU_GPURAND_ENGINE instead."
+        )
+        set(FLAMEGPU_DEPRECATED_CURAND_ENGINE_WARNED TRUE PARENT_SCOPE)
+    endif()
+    # Forward the old value to the new option
+    set(FLAMEGPU_GPURAND_ENGINE "${FLAMEGPU_CURAND_ENGINE}" CACHE STRING "The curand engine to use. Suitable options: \"PHILOX\", \"XORWOW\", \"MRG\"" FORCE)
+    # Remove the deprecated option from the cache
+    unset(FLAMEGPU_CURAND_ENGINE CACHE)
+endif()
+# Validate that FLAMEGPU_GPURAND_ENGINE is set to an allowed value, after the value has been potentially copied from the deprecated option.
+string(TOUPPER "${FLAMEGPU_GPURAND_ENGINE}" _FLAMEGPU_GPURAND_ENGINE_UPPER)
+if(NOT "${_FLAMEGPU_GPURAND_ENGINE_UPPER}" IN_LIST _FLAMEGPU_GPURAND_ENGINE_OPTIONS)
+    message(FATAL_ERROR "\"FLAMEGPU_GPURAND_ENGINE\" has an invalid value: \"${FLAMEGPU_GPURAND_ENGINE}\". Select from: ${_FLAMEGPU_GPURAND_ENGINE_OPTIONS}")
+endif()
+unset(_FLAMEGPU_GPURAND_ENGINE_OPTIONS)
+unset(_FLAMEGPU_GPURAND_ENGINE_UPPER)
 
 # If CUDA, add an option to control the use of NVCC_THREADS (CUDA >= 11.2)
 set(DEFAULT_FLAMEGPU_NVCC_THREADS 2)
@@ -135,7 +174,7 @@ if (CMAKE_CUDA_COMPILER_LOADED)
     endif()
 
     # If NVTX is enabled, find the library and update variables accordingly. 
-    if(FLAMEGPU_ENABLE_NVTX)
+    if(FLAMEGPU_ENABLE_PROFILING)
         # Find the nvtx library using custom cmake module, providing imported targets
         # Do not use CUDA::nvToolsExt as this always uses NVTX1 not 3.
         # See https://gitlab.kitware.com/cmake/cmake/-/issues/21377
@@ -143,12 +182,12 @@ if (CMAKE_CUDA_COMPILER_LOADED)
         # If the targets were not found, emit a warning 
         if(NOT TARGET NVTX::nvtx)
             # If not found, emit a warning and continue without NVTX
-            message(WARNING "NVTX could not be found. Proceeding with FLAMEGPU_ENABLE_NVTX=OFF")
+            message(WARNING "NVTX could not be found. Proceeding with FLAMEGPU_ENABLE_PROFILING=OFF")
             if(NOT CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
-                SET(FLAMEGPU_ENABLE_NVTX "OFF" PARENT_SCOPE)
+                SET(FLAMEGPU_ENABLE_PROFILING "OFF" PARENT_SCOPE)
             endif()
         endif()
-    endif(FLAMEGPU_ENABLE_NVTX)
+    endif(FLAMEGPU_ENABLE_PROFILING)
 endif()
 
 if (CMAKE_HIP_COMPILER_LOADED)
@@ -167,18 +206,18 @@ if (CMAKE_HIP_COMPILER_LOADED)
     #     message(FATAL_ERROR "hiprtc::hiprtc is a required dependency")
     # endif()
 
-    # 
-    if(FLAMEGPU_ENABLE_NVTX)
+    # roctx for profiling
+    if(FLAMEGPU_ENABLE_PROFILING)
         # roctx is part or the rocprofiler-sdk, atleast in rocm 7.2.0, proabbly 6.2+?
         # https://github.com/ROCm/roctracer/issues/56#issuecomment-2375400996
         find_package(rocprofiler-sdk-roctx)
         if(NOT TARGET rocprofiler-sdk-roctx::rocprofiler-sdk-roctx)
-            message(WARNING "ROCTx could not be found. Proceeding with FLAMEGPU_ENABLE_NVTX=OFF")
+            message(WARNING "ROCTx could not be found. Proceeding with FLAMEGPU_ENABLE_PROFILING=OFF")
             if(NOT CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
-                SET(FLAMEGPU_ENABLE_NVTX "OFF" PARENT_SCOPE)
+                SET(FLAMEGPU_ENABLE_PROFILING "OFF" PARENT_SCOPE)
             endif()
         endif()
-    endif(FLAMEGPU_ENABLE_NVTX)
+    endif(FLAMEGPU_ENABLE_PROFILING)
 
 endif()
 

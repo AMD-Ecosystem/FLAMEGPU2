@@ -18,7 +18,6 @@
 #include "flamegpu/simulation/detail/CUDAScatter.cuh"
 #include "flamegpu/runtime/agent/HostNewAgentAPI.h"
 #include "flamegpu/exception/FLAMEGPUException.h"
-#include "flamegpu/detail/gpu/macros.hpp"
 #include "flamegpu/detail/gpu/types.hpp"
 
 #ifdef FLAMEGPU_USE_CUDA
@@ -133,8 +132,8 @@ void CUDAAgentStateList::setAgentData(const AgentVector& population, CUDAScatter
             const void* v_data = population.data(_var.first);
 
             // copy the host data to the GPU
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(_var.second->data, v_data, var_elements * var_size * data_count, FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice), stream));
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(_var.second->data, v_data, var_elements * var_size * data_count, flamegpu::detail::gpu::gpuMemcpyHostToDevice, stream));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
         }
     }
     // Update alive count etc
@@ -161,7 +160,7 @@ void CUDAAgentStateList::getAgentData(AgentVector& population) const {
             void* v_data = const_cast<void*>(static_cast<const AgentVector&>(population).data(_var.first));
 
             // copy the host data to the GPU
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Memcpy)(v_data, _var.second->data, var_elements * var_size * data_count, FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyDeviceToHost)));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpy(v_data, _var.second->data, var_elements * var_size * data_count, flamegpu::detail::gpu::gpuMemcpyDeviceToHost));
         }
     }
     population._size = data_count;  // Private AgentVector::resize() does not update size
@@ -219,7 +218,7 @@ unsigned int CUDAAgentStateList::scatterNew(void * d_newBuff, const unsigned int
             scanCfg.d_ptrs.position,
             newSize + 1,
             stream));
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
         // Resize if necessary
         // @todo? this could be improved by checking scan result for the actual size, rather than max size)
         resize(parent_list->getSizeWithDisabled() + newSize, true, stream);

@@ -9,8 +9,8 @@
 #include "flamegpu/simulation/detail/CUDAScatter.cuh"
 #include "flamegpu/runtime/HostAPI.h"
 #include "flamegpu/util/nvtx.h"
-#include "flamegpu/detail/gpu/macros.hpp"
 #include "flamegpu/detail/gpu/types.hpp"
+#include "flamegpu/detail/gpu/cuda_hip_dispatch.hpp"
 #include "flamegpu/detail/cuda.cuh"
 
 #ifdef FLAMEGPU_USE_CUDA
@@ -140,7 +140,7 @@ void CUDAFatAgent::processDeath(const unsigned int agent_fat_id, const std::stri
         scanCfg.d_ptrs.position,
         agent_count + 1,
         stream));
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));  // Redundant? scatter occurs in same stream
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));  // Redundant? scatter occurs in same stream
 
     // Scatter
     sm->second->scatterDeath(scatter, streamId, stream);
@@ -222,12 +222,12 @@ void CUDAFatAgent::processFunctionCondition(const unsigned int agent_fat_id, con
         agent_count + 1,
         stream));
     flamegpu::detail::gpuCheckLaunch();
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
     // Use scan results to sort false agents into start of list (and don't swap buffers)
     const unsigned int conditionFailCount = sm->second->scatterAgentFunctionConditionFalse(scatter, streamId, stream);
     // Invert scan
     CUDAScatter::InversionIterator ii = CUDAScatter::InversionIterator(scanCfg.d_ptrs.scan_flag);
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemsetAsync)(scanCfg.d_ptrs.position, 0, sizeof(unsigned int)*(agent_count + 1), stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemsetAsync(scanCfg.d_ptrs.position, 0, sizeof(unsigned int)*(agent_count + 1), stream));
     flamegpu::detail::gpuCheck(cub::DeviceScan::ExclusiveSum(
         cub_temp.getPtr(),
         cub_temp.getSize(),
@@ -236,7 +236,7 @@ void CUDAFatAgent::processFunctionCondition(const unsigned int agent_fat_id, con
         agent_count + 1,
         stream));
     flamegpu::detail::gpuCheckLaunch();
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
     // Use inverted scan results to sort true agents into end of list (and swap buffers)
     const unsigned int conditionpassCount = sm->second->scatterAgentFunctionConditionTrue(conditionFailCount, scatter, streamId, stream);
     if (agent_count != conditionpassCount + conditionFailCount) {
@@ -284,7 +284,7 @@ void *CUDAFatAgent::allocNewBuffer(const size_t total_agent_size, const unsigned
             // Erase and resize/reinsert to d_newLists to mark as in use
             d_newLists.erase(b);
             flamegpu::detail::gpuCheck(flamegpu::detail::cuda::cudaFree(my_b.data));
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&my_b.data, ALLOCATION_SIZE));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&my_b.data, ALLOCATION_SIZE));
             my_b.size = ALLOCATION_SIZE;
             my_b.in_use = true;
             d_newLists.insert(my_b);
@@ -294,7 +294,7 @@ void *CUDAFatAgent::allocNewBuffer(const size_t total_agent_size, const unsigned
     }
     // No existing buffer available, so create a new one
     NewBuffer my_b;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&my_b.data, ALLOCATION_SIZE));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&my_b.data, ALLOCATION_SIZE));
     my_b.size = ALLOCATION_SIZE;
     my_b.in_use = true;
     d_newLists.insert(my_b);
@@ -334,10 +334,10 @@ id_t CUDAFatAgent::nextID(unsigned int count) {
 }
 id_t *CUDAFatAgent::getDeviceNextID() {
     if (!d_nextID) {
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_nextID, sizeof(id_t)));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_nextID, sizeof(id_t)));
     }
     if (hd_nextID != _nextID) {
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Memcpy)(d_nextID, &_nextID, sizeof(id_t), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice)));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpy(d_nextID, &_nextID, sizeof(id_t), flamegpu::detail::gpu::gpuMemcpyHostToDevice));
         hd_nextID = _nextID;
     }
     return d_nextID;
@@ -349,7 +349,7 @@ void CUDAFatAgent::notifyDeviceBirths(unsigned int newCount) {
     // Sanity validation, check hd_nextID == d_nextID
     assert(d_nextID);
     id_t t = 0;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Memcpy)(&t, d_nextID, sizeof(id_t), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyDeviceToHost)));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpy(&t, d_nextID, sizeof(id_t), flamegpu::detail::gpu::gpuMemcpyDeviceToHost));
     assert(t == hd_nextID);
     assert(t == _nextID);  // At the end of device birth they should be equal, as no host birth can occur between pre and post processing agent fn
 #endif
@@ -374,8 +374,8 @@ void CUDAFatAgent::assignIDs(HostAPI& hostapi, detail::CUDAScatter &scatter, fla
             hostapi.resizeOutputSpace<id_t>();
             // Reduce for max
             flamegpu::detail::gpuCheck(cub::DeviceReduce::Max(cub_temp.getPtr(), cub_temp.getSize(), static_cast<id_t*>(vb->data), reinterpret_cast<id_t*>(hostapi.d_output_space), s->getSize(), stream));
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(&h_max, hostapi.d_output_space, sizeof(id_t), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyDeviceToHost), stream));
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(&h_max, hostapi.d_output_space, sizeof(id_t), flamegpu::detail::gpu::gpuMemcpyDeviceToHost, stream));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
             _nextID = std::max(_nextID, h_max + 1);
         }
     }
@@ -397,7 +397,7 @@ void CUDAFatAgent::assignIDs(HostAPI& hostapi, detail::CUDAScatter &scatter, fla
     }
 
     agent_ids_have_init = true;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
 }
 void CUDAFatAgent::resetIDCounter() {
     // Resetting ID whilst agents exist is a bad idea, so fail silently

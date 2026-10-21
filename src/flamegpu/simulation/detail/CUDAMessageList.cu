@@ -11,8 +11,8 @@
 #include "flamegpu/detail/gpu/gpu_api_error_checking.cuh"
 #include "flamegpu/runtime/messaging/MessageBruteForce/MessageBruteForceHost.h"
 #include "flamegpu/simulation/detail/CUDAScatter.cuh"
-#include "flamegpu/detail/gpu/macros.hpp"
 #include "flamegpu/detail/gpu/types.hpp"
+#include "flamegpu/detail/gpu/cuda_hip_dispatch.hpp"
 #include "flamegpu/detail/cuda.cuh"
 
 namespace flamegpu {
@@ -29,7 +29,7 @@ CUDAMessageList::CUDAMessageList(CUDAMessage& cuda_message, detail::CUDAScatter 
     allocateDeviceMessageList(d_swap_list);
     zeroDeviceMessageList_async(d_list, stream);
     zeroDeviceMessageList_async(d_swap_list, stream);
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
 }
 
 /**
@@ -60,14 +60,7 @@ void CUDAMessageList::allocateDeviceMessageList(CUDAMessageMap &memory_map) {
 
         // do the device allocation
         void * d_ptr;
-
-#ifdef UNIFIED_GPU_MEMORY
-        // unified memory allocation
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MallocManaged)(reinterpret_cast<void**>(&d_ptr), var_size *  message.getMaximumListSize()))
-#else
-        // non unified memory allocation
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(reinterpret_cast<void**>(&d_ptr), var_size * message.getMaximumListSize()));
-#endif
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(reinterpret_cast<void**>(&d_ptr), var_size * message.getMaximumListSize()));
 
         // store the pointer in the map
         memory_map.insert(CUDAMessageMap::value_type(var_name, d_ptr));
@@ -97,7 +90,7 @@ void CUDAMessageList::resize(CUDAScatter& scatter, flamegpu::detail::gpu::Stream
     // Zero any new buffers with undefined data
     zeroDeviceMessageList_async(d_list, stream, keep_len);
     zeroDeviceMessageList_async(d_swap_list, stream);
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
 }
 
 void CUDAMessageList::releaseDeviceMessageList(CUDAMessageMap& memory_map) {
@@ -119,7 +112,7 @@ void CUDAMessageList::zeroDeviceMessageList_async(CUDAMessageMap& memory_map, fl
         const size_t var_size = var.type_size * var.elements;
 
         // set the memory to zero
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemsetAsync)(static_cast<char*>(mm.second) + (var_size * skip_offset), 0, var_size * (message.getMaximumListSize() - skip_offset), stream));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemsetAsync(static_cast<char*>(mm.second) + (var_size * skip_offset), 0, var_size * (message.getMaximumListSize() - skip_offset), stream));
     }
 }
 
@@ -147,7 +140,7 @@ void* CUDAMessageList::getWriteMessageListVariablePointer(std::string variable_n
 void CUDAMessageList::zeroMessageData(flamegpu::detail::gpu::Stream_t stream) {
     zeroDeviceMessageList_async(d_list, stream);
     zeroDeviceMessageList_async(d_swap_list, stream);
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
 }
 
 

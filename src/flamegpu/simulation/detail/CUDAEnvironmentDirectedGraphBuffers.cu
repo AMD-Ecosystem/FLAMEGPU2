@@ -11,8 +11,8 @@
 #include "flamegpu/detail/gpu/gpu_api_error_checking.cuh"
 #include "flamegpu/simulation/detail/CUDAScatter.cuh"
 #include "flamegpu/runtime/detail/curve/HostCurve.cuh"
-#include "flamegpu/detail/gpu/macros.hpp"
 #include "flamegpu/detail/gpu/types.hpp"
+#include "flamegpu/detail/gpu/cuda_hip_dispatch.hpp"
 #include "flamegpu/detail/cuda.cuh"
 #ifdef FLAMEGPU_VISUALISATION
 #include "flamegpu/visualiser/ModelVis.h"
@@ -75,8 +75,8 @@ void CUDAEnvironmentDirectedGraphBuffers::allocateVertexBuffers(const size_type 
     for (auto& v : graph_description.vertexProperties) {
         auto &vb = vertex_buffers.at(v.first);
         if (!vb.d_ptr) {
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&vb.d_ptr, count * v.second.type_size * v.second.elements));
-            // flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&vb.d_ptr_swap, count * v.second.type_size * v.second.elements));  // Todo: required?
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&vb.d_ptr, count * v.second.type_size * v.second.elements));
+            // flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&vb.d_ptr_swap, count * v.second.type_size * v.second.elements));  // Todo: required?
             for (const auto & _curve : curve_instances) {
                 if (const auto curve = _curve.lock())
                     curve->setEnvironmentDirectedGraphVertexProperty(graph_description.name, v.first, vb.d_ptr, count);
@@ -100,12 +100,12 @@ void CUDAEnvironmentDirectedGraphBuffers::allocateVertexBuffers(const size_type 
         vb.ready = Buffer::Both;
     }
     // Min length 4, as pbm_swap is used when building graph
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_pbm, sizeof(unsigned int) * std::max<int>(count + 1, 4)));
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_pbm_swap, sizeof(unsigned int) * std::max<int>(count + 1, 4)));
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_ipbm, sizeof(unsigned int)* std::max<int>(count + 1, 4)));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_pbm, sizeof(unsigned int) * std::max<int>(count + 1, 4)));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_pbm_swap, sizeof(unsigned int) * std::max<int>(count + 1, 4)));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_ipbm, sizeof(unsigned int)* std::max<int>(count + 1, 4)));
     // Initialise PBMs incase they doesn't contain edges
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemsetAsync)(d_pbm, 0, (count + 1) * sizeof(unsigned int), stream));
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemsetAsync)(d_ipbm, 0, (count + 1) * sizeof(unsigned int), stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemsetAsync(d_pbm, 0, (count + 1) * sizeof(unsigned int), stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemsetAsync(d_ipbm, 0, (count + 1) * sizeof(unsigned int), stream));
     for (const auto& _curve : curve_instances) {
         if (const auto curve = _curve.lock()) {
             curve->setEnvironmentDirectedGraphVertexProperty(graph_description.name, GRAPH_VERTEX_PBM_VARIABLE_NAME, d_pbm, 1);
@@ -131,8 +131,8 @@ void CUDAEnvironmentDirectedGraphBuffers::allocateEdgeBuffers(const size_type co
     for (auto& e : graph_description.edgeProperties) {
         auto& eb = edge_buffers.at(e.first);
         if (!eb.d_ptr) {
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&eb.d_ptr, count * e.second.type_size * e.second.elements));
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&eb.d_ptr_swap, count * e.second.type_size * e.second.elements));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&eb.d_ptr, count * e.second.type_size * e.second.elements));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&eb.d_ptr_swap, count * e.second.type_size * e.second.elements));
             for (const auto& _curve : curve_instances) {
                 if (const auto curve = _curve.lock())
                     curve->setEnvironmentDirectedGraphEdgeProperty(graph_description.name, e.first, eb.d_ptr, count);
@@ -155,11 +155,11 @@ void CUDAEnvironmentDirectedGraphBuffers::allocateEdgeBuffers(const size_type co
         }
         eb.ready = Buffer::Both;
     }
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_keys, sizeof(uint64_t) * count));
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_keys_swap, sizeof(uint64_t) * count));
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_vals, sizeof(uint32_t) * (count + 1)));
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_vals_swap, sizeof(uint32_t) * (count + 1)));
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_ipbm_edges, sizeof(uint32_t) * (count + 1)));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_keys, sizeof(uint64_t) * count));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_keys_swap, sizeof(uint64_t) * count));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_vals, sizeof(uint32_t) * (count + 1)));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_vals_swap, sizeof(uint32_t) * (count + 1)));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_ipbm_edges, sizeof(uint32_t) * (count + 1)));
     for (const auto& _curve : curve_instances) {
         if (const auto curve = _curve.lock()) {
             curve->setEnvironmentDirectedGraphVertexProperty(graph_description.name, GRAPH_VERTEX_IPBM_EDGES_VARIABLE_NAME, d_ipbm_edges, 1);
@@ -412,7 +412,7 @@ void CUDAEnvironmentDirectedGraphBuffers::syncDevice_async(detail::CUDAScatter& 
         for (auto& v : graph_description.vertexProperties) {
             auto& vb = vertex_buffers.at(v.first);
             if (vb.ready == Buffer::Host) {
-                flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(vb.d_ptr, vb.h_ptr, vertex_count * v.second.type_size * v.second.elements, FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice), stream));
+                flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(vb.d_ptr, vb.h_ptr, vertex_count * v.second.type_size * v.second.elements, flamegpu::detail::gpu::gpuMemcpyHostToDevice, stream));
                 vb.ready = Buffer::Both;
                 has_changed = true;
             }
@@ -422,7 +422,7 @@ void CUDAEnvironmentDirectedGraphBuffers::syncDevice_async(detail::CUDAScatter& 
         for (auto& e : graph_description.edgeProperties) {
             auto& eb = edge_buffers.at(e.first);
             if (eb.ready == Buffer::Host) {
-                flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(eb.d_ptr, eb.h_ptr, edge_count * e.second.type_size * e.second.elements, FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice), stream));
+                flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(eb.d_ptr, eb.h_ptr, edge_count * e.second.type_size * e.second.elements, flamegpu::detail::gpu::gpuMemcpyHostToDevice, stream));
                 eb.ready = Buffer::Both;
                 has_changed = true;
             }
@@ -443,11 +443,11 @@ void CUDAEnvironmentDirectedGraphBuffers::syncDevice_async(detail::CUDAScatter& 
             if (d_vertex_index_map) {
                 flamegpu::detail::gpuCheck(flamegpu::detail::cuda::cudaFree(d_vertex_index_map));
             }
-            if (FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_vertex_index_map, sizeof(unsigned int) * (ID_RANGE + 1)) != FLAMEGPU_GPU_RUNTIME_SYMBOL(Success)) {
+            if (flamegpu::detail::gpu::gpuMalloc(&d_vertex_index_map, sizeof(unsigned int) * (ID_RANGE + 1)) != flamegpu::detail::gpu::gpuSuccess) {
                 THROW flamegpu::exception::OutOfMemory("Out of memory when allocating ID->index map, Vertex IDs cover too wide a range (%u) consider contiguous IDs, in CUDAEnvironmentDirectedGraphBuffers::syncDevice_async()", ID_RANGE);
             }
             // Copy the offset to the end of the map
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(d_vertex_index_map + ID_RANGE, &vertex_id_min, sizeof(unsigned int), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice), stream));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(d_vertex_index_map + ID_RANGE, &vertex_id_min, sizeof(unsigned int), flamegpu::detail::gpu::gpuMemcpyHostToDevice, stream));
             // Add the ID->index map var to curve
             for (const auto& _curve : curve_instances) {
                 if (const auto curve = _curve.lock())
@@ -463,15 +463,15 @@ void CUDAEnvironmentDirectedGraphBuffers::syncDevice_async(detail::CUDAScatter& 
 #endif  // FLAMEGPU_USE_CUDA
             {  // Build the map
                 const auto& v_id_b = vertex_buffers.at(ID_VARIABLE_NAME);
-                flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemsetAsync)(d_vertex_index_map, 0xffffffff, ID_RANGE * sizeof(unsigned int), stream));
-                flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemsetAsync)(d_pbm_swap, 0, 3 * sizeof(unsigned int), stream));  // We will use spare pbm_swap to count errors, save allocating more memory
+                flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemsetAsync(d_vertex_index_map, 0xffffffff, ID_RANGE * sizeof(unsigned int), stream));
+                flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemsetAsync(d_pbm_swap, 0, 3 * sizeof(unsigned int), stream));  // We will use spare pbm_swap to count errors, save allocating more memory
                 const unsigned int BLOCK_SZ = 512;
                 const unsigned int BLOCK_CT = static_cast<unsigned int>(ceil(vertex_count / static_cast<float>(BLOCK_SZ)));
                 buildIDMap<<<BLOCK_CT, BLOCK_SZ, 0, stream>>> (static_cast<id_t*>(v_id_b.d_ptr), d_vertex_index_map, vertex_count, d_pbm_swap, vertex_id_min, vertex_id_max);
                 flamegpu::detail::gpuCheckLaunch();
                 unsigned int err_collision_range[3];
-                flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(err_collision_range, d_pbm_swap, 3 * sizeof(unsigned int), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyDeviceToHost), stream));
-                flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+                flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(err_collision_range, d_pbm_swap, 3 * sizeof(unsigned int), flamegpu::detail::gpu::gpuMemcpyDeviceToHost, stream));
+                flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
                 if (err_collision_range[2] > 0) {
                     THROW flamegpu::exception::IDNotSet("Graph contains %u vertices which have not had their ID set, in CUDAEnvironmentDirectedGraphBuffers::syncDevice_async()", err_collision_range[2]);
                 } else if (err_collision_range[0] > 0) {
@@ -482,14 +482,14 @@ void CUDAEnvironmentDirectedGraphBuffers::syncDevice_async(detail::CUDAScatter& 
             }
             {  // Validate that edge source/dest pairs correspond to valid IDs
                 const auto& e_srcdest_b = edge_buffers.at(GRAPH_SOURCE_DEST_VARIABLE_NAME);
-                flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemsetAsync)(d_pbm_swap, 0, 4 * sizeof(unsigned int), stream));  // We will use spare pbm_swap to count errors, save allocating more memory
+                flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemsetAsync(d_pbm_swap, 0, 4 * sizeof(unsigned int), stream));  // We will use spare pbm_swap to count errors, save allocating more memory
                 const unsigned int BLOCK_SZ = 512;
                 const unsigned int BLOCK_CT = static_cast<unsigned int>(ceil(edge_count / static_cast<float>(BLOCK_SZ)));
                 validateSrcDest<<<BLOCK_CT, BLOCK_SZ, 0, stream>>>(static_cast<id_t*>(e_srcdest_b.d_ptr), d_vertex_index_map, edge_count, d_pbm_swap, vertex_id_min, vertex_id_max);
                 flamegpu::detail::gpuCheckLaunch();
                 unsigned int err_collision_range[4];  // {src_notset, dest_notset, src_invalid, dest_invalid}
-                flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(err_collision_range, d_pbm_swap, 4 * sizeof(unsigned int), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyDeviceToHost), stream));
-                flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+                flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(err_collision_range, d_pbm_swap, 4 * sizeof(unsigned int), flamegpu::detail::gpu::gpuMemcpyDeviceToHost, stream));
+                flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
                 if (err_collision_range[0] > 0 || err_collision_range[1] > 0) {
                     THROW flamegpu::exception::IDNotSet("Graph contains %u and %u edges which have not had their source and destinations set respectively, in CUDAEnvironmentDirectedGraphBuffers::syncDevice_async()", err_collision_range[0], err_collision_range[1]);
                 } else if (err_collision_range[2] > 0 || err_collision_range[3] > 0) {
@@ -501,7 +501,7 @@ void CUDAEnvironmentDirectedGraphBuffers::syncDevice_async(detail::CUDAScatter& 
         {
             // Fill Key/Val Pairs
             int blockSize;  // The launch configurator returned block size
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(OccupancyMaxActiveBlocksPerMultiprocessor)(&blockSize, fillKVPairs, 32, 0));  // Randomly 32
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuOccupancyMaxActiveBlocksPerMultiprocessor(&blockSize, fillKVPairs, 32, 0));  // Randomly 32
             int gridSize = (edge_count + blockSize - 1) / blockSize;  // Round up according to array size
             fillKVPairs<<<gridSize, blockSize, 0, stream>>>(reinterpret_cast<uint32_t*>(d_keys), d_vals, static_cast<unsigned int*>(edge_buffers.at(GRAPH_SOURCE_DEST_VARIABLE_NAME).d_ptr), edge_count, d_vertex_index_map, vertex_id_min);
             flamegpu::detail::gpuCheckLaunch();
@@ -512,8 +512,8 @@ void CUDAEnvironmentDirectedGraphBuffers::syncDevice_async(detail::CUDAScatter& 
             cub_temp.resize(temp_req);
             flamegpu::detail::gpuCheck(cub::DeviceRadixSort::SortPairs(cub_temp.getPtr(), cub_temp.getSize(), d_keys, d_keys_swap, d_vals, d_vals_swap, edge_count, 0, sizeof(uint64_t) * 8, stream));
             // Build PBM (For vertices with edges)
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Memset)(d_pbm, 0xffffffff, (vertex_count + 1) * sizeof(unsigned int)));
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(OccupancyMaxActiveBlocksPerMultiprocessor)(&blockSize, findBinStart, 32, 0));  // Randomly 32
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemset(d_pbm, 0xffffffff, (vertex_count + 1) * sizeof(unsigned int)));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuOccupancyMaxActiveBlocksPerMultiprocessor(&blockSize, findBinStart, 32, 0));  // Randomly 32
             gridSize = (edge_count + blockSize - 1) / blockSize;  // Round up according to array size
             findBinStart<<<gridSize, blockSize, 0, stream>>>(d_pbm, d_keys_swap, edge_count, vertex_count);
             flamegpu::detail::gpuCheckLaunch();
@@ -561,7 +561,7 @@ void CUDAEnvironmentDirectedGraphBuffers::syncDevice_async(detail::CUDAScatter& 
         }
         {  // Rebuild the CSC/Inverted VBM (edgesJoining())
             int blockSize;  // The launch configurator returned block size
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(OccupancyMaxActiveBlocksPerMultiprocessor)(&blockSize, fillKVPairs, 32, 0));  // Randomly 32
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuOccupancyMaxActiveBlocksPerMultiprocessor(&blockSize, fillKVPairs, 32, 0));  // Randomly 32
             int gridSize = (edge_count + blockSize - 1) / blockSize;  // Round up according to array size
             fillKVPairs_inverted <<<gridSize, blockSize, 0, stream>>>(reinterpret_cast<uint32_t*>(d_keys), d_vals, static_cast<unsigned int*>(edge_buffers.at(GRAPH_SOURCE_DEST_VARIABLE_NAME).d_ptr), edge_count, d_vertex_index_map, vertex_id_min);
             flamegpu::detail::gpuCheckLaunch();
@@ -570,8 +570,8 @@ void CUDAEnvironmentDirectedGraphBuffers::syncDevice_async(detail::CUDAScatter& 
             auto& cub_temp = scatter.CubTemp(streamID);
             flamegpu::detail::gpuCheck(cub::DeviceRadixSort::SortPairs(cub_temp.getPtr(), cub_temp.getSize(), d_keys, d_keys_swap, d_vals, d_vals_swap, edge_count, 0, sizeof(uint64_t) * 8, stream));
             // Build inverted PBM (For vertices with edges)
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Memset)(d_ipbm, 0xffffffff, (vertex_count + 1) * sizeof(unsigned int)));
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(OccupancyMaxActiveBlocksPerMultiprocessor)(&blockSize, findBinStart, 32, 0));  // Randomly 32
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemset(d_ipbm, 0xffffffff, (vertex_count + 1) * sizeof(unsigned int)));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuOccupancyMaxActiveBlocksPerMultiprocessor(&blockSize, findBinStart, 32, 0));  // Randomly 32
             gridSize = (edge_count + blockSize - 1) / blockSize;  // Round up according to array size
             findBinStart <<<gridSize, blockSize, 0, stream>>>(d_ipbm, d_keys_swap, edge_count, vertex_count);
             flamegpu::detail::gpuCheckLaunch();
@@ -629,8 +629,8 @@ void CUDAEnvironmentDirectedGraphBuffers::syncDevice_async(detail::CUDAScatter& 
 
 void CUDAEnvironmentDirectedGraphBuffers::Buffer::updateHostBuffer(size_type edge_count, flamegpu::detail::gpu::Stream_t stream) const {
     if (ready == Device) {
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(h_ptr, d_ptr, edge_count * element_size, FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyDeviceToHost), stream));
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(h_ptr, d_ptr, edge_count * element_size, flamegpu::detail::gpu::gpuMemcpyDeviceToHost, stream));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
         ready = Both;
     }
 }

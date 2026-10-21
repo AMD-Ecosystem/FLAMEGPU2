@@ -7,7 +7,6 @@
 #include <memory>
 #include <cmath>
 #include <string>
-#include "flamegpu/detail/gpu/macros.hpp"
 #include "flamegpu/detail/gpu/types.hpp"
 
 namespace flamegpu {
@@ -52,8 +51,8 @@ struct HostMacroProperty_MetaData {
         if (!h_base_ptr) {
             h_base_ptr = static_cast<char*>(malloc(elements * type_size));
         }
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(h_base_ptr, d_base_ptr, elements * type_size, FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyDeviceToHost), stream));
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(h_base_ptr, d_base_ptr, elements * type_size, flamegpu::detail::gpu::gpuMemcpyDeviceToHost, stream));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
         has_changed = false;
     }
     /**
@@ -68,8 +67,8 @@ struct HostMacroProperty_MetaData {
                     property_name.c_str());
             }
 #endif
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(d_base_ptr, h_base_ptr, elements * type_size, FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice), stream));
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(d_base_ptr, h_base_ptr, elements * type_size, flamegpu::detail::gpu::gpuMemcpyHostToDevice, stream));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
             has_changed = false;
         }
     }
@@ -313,7 +312,7 @@ void HostMacroProperty<T, I, J, K, W>::zero() {
         }
 #endif
         // Memset on device
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Memset)(reinterpret_cast<T*>(metadata->d_base_ptr) + offset, 0, I * J * K * W * metadata->type_size));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemset(reinterpret_cast<T*>(metadata->d_base_ptr) + offset, 0, I * J * K * W * metadata->type_size));
     }
 }
 template<typename T, unsigned int I, unsigned int J, unsigned int K, unsigned int W>
@@ -463,7 +462,7 @@ void HostMacroProperty_swig<T>::zero() {
         metadata->has_changed = true;
     } else {
         // Memset on device
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Memset)(reinterpret_cast<T*>(metadata->d_base_ptr) + offset, 0, dimensions[0] * dimensions[1] * dimensions[2] * dimensions[3] * metadata->type_size));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemset(reinterpret_cast<T*>(metadata->d_base_ptr) + offset, 0, dimensions[0] * dimensions[1] * dimensions[2] * dimensions[3] * metadata->type_size));
     }
 }
 template<typename T>

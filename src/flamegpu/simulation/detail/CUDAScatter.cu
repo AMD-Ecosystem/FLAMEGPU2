@@ -15,8 +15,8 @@
 
 #include "flamegpu/detail/gpu/gpu_api_error_checking.cuh"
 #include "flamegpu/simulation/detail/CUDAFatAgentStateList.h"
-#include "flamegpu/detail/gpu/macros.hpp"
 #include "flamegpu/detail/gpu/types.hpp"
+#include "flamegpu/detail/gpu/cuda_hip_dispatch.hpp"
 #include "flamegpu/detail/cuda.cuh"
 
 #ifdef FLAMEGPU_USE_CUDA
@@ -72,7 +72,7 @@ void CUDAScatter::StreamData::resize(const unsigned int newLen) {
         if (d_data) {
             flamegpu::detail::gpuCheck(flamegpu::detail::cuda::cudaFree(d_data));
         }
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&d_data, newLen * sizeof(ScatterData)));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&d_data, newLen * sizeof(ScatterData)));
         data_len = newLen;
     }
 }
@@ -159,19 +159,19 @@ unsigned int CUDAScatter::scatter(
     const unsigned int scatter_all_count) {
     // calculate the grid block size
     #if defined(FLAMEGPU_USE_HIP)
-    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and sig
+    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and signals in release
     int blockSize = 128;
     #else
     int blockSize = 0;
     int minGridSize = 0;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(OccupancyMaxPotentialBlockSize)(&minGridSize, &blockSize, scatter_generic<unsigned int*>, 0, itemCount));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuOccupancyMaxPotentialBlockSize(&minGridSize, &blockSize, scatter_generic<unsigned int*>, 0, itemCount));
     #endif  // defined(FLAMEGPU_USE_HIP)
     int gridSize = (itemCount + blockSize - 1) / blockSize;
 
     // Make sure we have enough space to store scatterdata
     streamResources[streamResourceId].resize(static_cast<unsigned int>(sd.size()));
     // Important that sd.size() is still used here, incase allocated len (data_len) is bigger
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(streamResources[streamResourceId].d_data, sd.data(), sizeof(ScatterData) * sd.size(), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice), stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(streamResources[streamResourceId].d_data, sd.data(), sizeof(ScatterData) * sd.size(), flamegpu::detail::gpu::gpuMemcpyHostToDevice, stream));
     if (invert_scan_flag) {
         scatter_generic <<<gridSize, blockSize, 0, stream>>> (
             itemCount,
@@ -190,8 +190,8 @@ unsigned int CUDAScatter::scatter(
     flamegpu::detail::gpuCheckLaunch();
     // Update count of live agents
     unsigned int rtn = 0;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(&rtn, scan.Config(messageOrAgent, streamResourceId).d_ptrs.position + itemCount - scatter_all_count, sizeof(unsigned int), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyDeviceToHost), stream));
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));  // @todo - async + sync variants.
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(&rtn, scan.Config(messageOrAgent, streamResourceId).d_ptrs.position + itemCount - scatter_all_count, sizeof(unsigned int), flamegpu::detail::gpu::gpuMemcpyDeviceToHost, stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));  // @todo - async + sync variants.
     return rtn + scatter_all_count;
 }
 void CUDAScatter::scatterPosition(
@@ -201,7 +201,7 @@ void CUDAScatter::scatterPosition(
     const std::vector<ScatterData>& sd,
     unsigned int itemCount) {
     scatterPosition_async(streamResourceId, stream, scan.Config(messageOrAgent, streamResourceId).d_ptrs.position, sd, itemCount);
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
 }
 void CUDAScatter::scatterPosition_async(
     unsigned int streamResourceId,
@@ -219,19 +219,19 @@ void CUDAScatter::scatterPosition_async(
     unsigned int itemCount) {
     // calculate the grid block size
     #if defined(FLAMEGPU_USE_HIP)
-    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and sig
+    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and signals in release
     int blockSize = 128;
     #else
     int blockSize = 0;
     int minGridSize = 0;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(OccupancyMaxPotentialBlockSize)(&minGridSize, &blockSize, scatter_position_generic, 0, itemCount));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuOccupancyMaxPotentialBlockSize(&minGridSize, &blockSize, scatter_position_generic, 0, itemCount));
     #endif  // defined(FLAMEGPU_USE_HIP)
     int gridSize = (itemCount + blockSize - 1) / blockSize;
 
     // Make sure we have enough space to store scatterdata
     streamResources[streamResourceId].resize(static_cast<unsigned int>(sd.size()));
     // Important that sd.size() is still used here, incase allocated len (data_len) is bigger
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(streamResources[streamResourceId].d_data, sd.data(), sizeof(ScatterData) * sd.size(), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice), stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(streamResources[streamResourceId].d_data, sd.data(), sizeof(ScatterData) * sd.size(), flamegpu::detail::gpu::gpuMemcpyHostToDevice, stream));
     scatter_position_generic <<<gridSize, blockSize, 0, stream>>> (
         itemCount,
         position,
@@ -245,7 +245,7 @@ unsigned int CUDAScatter::scatterCount(
     const unsigned int itemCount,
     const unsigned int scatter_all_count) {
     unsigned int rtn = 0;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Memcpy)(&rtn, scan.Config(messageOrAgent, streamResourceId).d_ptrs.position + itemCount - scatter_all_count, sizeof(unsigned int), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyDeviceToHost)));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpy(&rtn, scan.Config(messageOrAgent, streamResourceId).d_ptrs.position + itemCount - scatter_all_count, sizeof(unsigned int), flamegpu::detail::gpu::gpuMemcpyDeviceToHost));
     return rtn;
 }
 
@@ -260,24 +260,24 @@ unsigned int CUDAScatter::scatterAll(
 
     // calculate the grid block size
     #if defined(FLAMEGPU_USE_HIP)
-    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and sig
+    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and signals in release
     int blockSize = 128;
     #else
     int blockSize = 0;
     int minGridSize = 0;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(OccupancyMaxPotentialBlockSize)(&minGridSize, &blockSize, scatter_all_generic, 0, itemCount));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuOccupancyMaxPotentialBlockSize(&minGridSize, &blockSize, scatter_all_generic, 0, itemCount));
     #endif  // defined(FLAMEGPU_USE_HIP)
     int gridSize = (itemCount + blockSize - 1) / blockSize;
 
     streamResources[streamResourceId].resize(static_cast<unsigned int>(sd.size()));
     // Important that sd.size() is still used here, incase allocated len (data_len) is bigger
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(streamResources[streamResourceId].d_data, sd.data(), sizeof(ScatterData) * sd.size(), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice), stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(streamResources[streamResourceId].d_data, sd.data(), sizeof(ScatterData) * sd.size(), flamegpu::detail::gpu::gpuMemcpyHostToDevice, stream));
     scatter_all_generic <<<gridSize, blockSize, 0, stream>>> (
         itemCount,
         streamResources[streamResourceId].d_data, static_cast<unsigned int>(sd.size()),
         out_index_offset);
     flamegpu::detail::gpuCheckLaunch();
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));  // @todo - async + sync variants.
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));  // @todo - async + sync variants.
     // Update count of live agents
     return itemCount;
 }
@@ -335,12 +335,12 @@ void CUDAScatter::pbm_reorder(
 
     // calculate the grid block size
     #if defined(FLAMEGPU_USE_HIP)
-    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and sig
+    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and signals in release
     int blockSize = 128;
     #else
     int blockSize = 0;
     int minGridSize = 0;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(OccupancyMaxPotentialBlockSize)(&minGridSize, &blockSize, pbm_reorder_generic, 0, itemCount));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuOccupancyMaxPotentialBlockSize(&minGridSize, &blockSize, pbm_reorder_generic, 0, itemCount));
     #endif  // defined(FLAMEGPU_USE_HIP)
     int gridSize = (itemCount + blockSize - 1) / blockSize;
 
@@ -353,7 +353,7 @@ void CUDAScatter::pbm_reorder(
     }
     streamResources[streamResourceId].resize(static_cast<unsigned int>(sd.size()));
     // Important that sd.size() is still used here, incase allocated len (data_len) is bigger
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(streamResources[streamResourceId].d_data, sd.data(), sizeof(ScatterData) * sd.size(), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice), stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(streamResources[streamResourceId].d_data, sd.data(), sizeof(ScatterData) * sd.size(), flamegpu::detail::gpu::gpuMemcpyHostToDevice, stream));
     pbm_reorder_generic <<<gridSize, blockSize, 0, stream>>> (
             itemCount,
             d_bin_index,
@@ -361,7 +361,7 @@ void CUDAScatter::pbm_reorder(
             d_pbm,
             streamResources[streamResourceId].d_data, static_cast<unsigned int>(sd.size()));
     flamegpu::detail::gpuCheckLaunch();
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));  // @todo - async + sync variants.
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));  // @todo - async + sync variants.
 }
 
 /**
@@ -405,25 +405,25 @@ void CUDAScatter::scatterNewAgents(
 
     // calculate the grid block size
     #if defined(FLAMEGPU_USE_HIP)
-    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and sig
+    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and signals in release
     int blockSize = 128;
     #else
     int blockSize = 0;
     int minGridSize = 0;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(OccupancyMaxPotentialBlockSize)(&minGridSize, &blockSize, scatter_new_agents, 0, threadCount));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuOccupancyMaxPotentialBlockSize(&minGridSize, &blockSize, scatter_new_agents, 0, threadCount));
     #endif  // defined(FLAMEGPU_USE_HIP)
     int gridSize = (threadCount + blockSize - 1) / blockSize;
 
     streamResources[streamResourceId].resize(static_cast<unsigned int>(sd.size()));
     // Important that sd.size() is still used here, incase allocated len (data_len) is bigger
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(streamResources[streamResourceId].d_data, sd.data(), sizeof(ScatterData) * sd.size(), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice), stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(streamResources[streamResourceId].d_data, sd.data(), sizeof(ScatterData) * sd.size(), flamegpu::detail::gpu::gpuMemcpyHostToDevice, stream));
     scatter_new_agents <<<gridSize, blockSize, 0, stream>>> (
         threadCount,
         static_cast<unsigned int>(totalAgentSize),
         streamResources[streamResourceId].d_data, static_cast<unsigned int>(sd.size()),
         outIndexOffset);
     flamegpu::detail::gpuCheckLaunch();
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));  // @todo - async + sync variants.
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));  // @todo - async + sync variants.
 }
 /**
 * Broadcast kernel for initialising agent variables to default on device
@@ -459,7 +459,7 @@ void CUDAScatter::broadcastInit(
     unsigned int inCount,
     unsigned int outIndexOffset) {
     broadcastInit_async(streamResourceId, stream, vars, inCount, outIndexOffset);
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
 }
 void CUDAScatter::broadcastInit_async(
     unsigned int streamResourceId,
@@ -474,12 +474,12 @@ void CUDAScatter::broadcastInit_async(
 
     // calculate the grid block size
     #if defined(FLAMEGPU_USE_HIP)
-    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and sig
+    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and signals in release
     int blockSize = 128;
     #else
     int blockSize = 0;
     int minGridSize = 0;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(OccupancyMaxPotentialBlockSize)(&minGridSize, &blockSize, broadcastInitKernel, 0, threadCount));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuOccupancyMaxPotentialBlockSize(&minGridSize, &blockSize, broadcastInitKernel, 0, threadCount));
     #endif  // defined(FLAMEGPU_USE_HIP)
     int gridSize = (threadCount + blockSize - 1) / blockSize;
 
@@ -504,8 +504,8 @@ void CUDAScatter::broadcastInit_async(
         offset += v->type_size * v->elements;
     }
     // Important that sd.size() is used here, as allocated len would exceed 2nd memcpy
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(streamResources[streamResourceId].d_data, default_data, offset, FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice), stream));
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(streamResources[streamResourceId].d_data + offset, sd.data(), sizeof(ScatterData) * sd.size(), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice), stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(streamResources[streamResourceId].d_data, default_data, offset, flamegpu::detail::gpu::gpuMemcpyHostToDevice, stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(streamResources[streamResourceId].d_data + offset, sd.data(), sizeof(ScatterData) * sd.size(), flamegpu::detail::gpu::gpuMemcpyHostToDevice, stream));
     ::free(default_data);
     broadcastInitKernel <<<gridSize, blockSize, 0, stream>>> (
         threadCount,
@@ -521,7 +521,7 @@ void CUDAScatter::broadcastInit(
     unsigned int inCount,
     unsigned int outIndexOffset) {
     broadcastInit_async(streamResourceId, stream, vars, d_newBuff, inCount, outIndexOffset);
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
 }
 void CUDAScatter::broadcastInit_async(
     unsigned int streamResourceId,
@@ -535,12 +535,12 @@ void CUDAScatter::broadcastInit_async(
 
     // calculate the grid block size
     #if defined(FLAMEGPU_USE_HIP)
-    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and sig
+    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and signals in release
     int blockSize = 128;
     #else
     int blockSize = 0;
     int minGridSize = 0;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(OccupancyMaxPotentialBlockSize)(&minGridSize, &blockSize, broadcastInitKernel, 0, threadCount));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuOccupancyMaxPotentialBlockSize(&minGridSize, &blockSize, broadcastInitKernel, 0, threadCount));
     #endif  // defined(FLAMEGPU_USE_HIP)
     int gridSize = (threadCount + blockSize - 1) / blockSize;
 
@@ -568,8 +568,8 @@ void CUDAScatter::broadcastInit_async(
         offset += v.second.type_size * v.second.elements;
     }
     // Important that sd.size() is still used here, incase allocated len (data_len) is bigger
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(streamResources[streamResourceId].d_data, default_data, offset, FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice), stream));
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(streamResources[streamResourceId].d_data + offset, sd.data(), sizeof(ScatterData) * sd.size(), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice), stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(streamResources[streamResourceId].d_data, default_data, offset, flamegpu::detail::gpu::gpuMemcpyHostToDevice, stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(streamResources[streamResourceId].d_data + offset, sd.data(), sizeof(ScatterData) * sd.size(), flamegpu::detail::gpu::gpuMemcpyHostToDevice, stream));
     ::free(default_data);
     broadcastInitKernel <<<gridSize, blockSize, 0, stream>>> (
         threadCount,
@@ -624,12 +624,12 @@ void CUDAScatter::arrayMessageReorder(
 
     // calculate the grid block size
     #if defined(FLAMEGPU_USE_HIP)
-    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and sig
+    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and signals in release
     int blockSize = 128;
     #else
     int blockSize = 0;
     int minGridSize = 0;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(OccupancyMaxPotentialBlockSize)(&minGridSize, &blockSize, reorder_array_messages, 0, itemCount));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuOccupancyMaxPotentialBlockSize(&minGridSize, &blockSize, reorder_array_messages, 0, itemCount));
     #endif  // defined(FLAMEGPU_USE_HIP)
     int gridSize = (itemCount + blockSize - 1) / blockSize;
 
@@ -664,7 +664,7 @@ void CUDAScatter::arrayMessageReorder(
         }
     }
     // Important that sd.size() is still used here, incase allocated len (data_len) is bigger
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(streamResources[streamResourceId].d_data, sd.data(), sizeof(ScatterData) * sd.size(), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice), stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(streamResources[streamResourceId].d_data, sd.data(), sizeof(ScatterData) * sd.size(), flamegpu::detail::gpu::gpuMemcpyHostToDevice, stream));
     reorder_array_messages <<<gridSize, blockSize, 0, stream >>> (
         itemCount, array_length,
         d_position,
@@ -677,13 +677,13 @@ void CUDAScatter::arrayMessageReorder(
     // Check d_write_flag for dupes
     flamegpu::detail::gpuCheck(cub::DeviceReduce::Max(streamResources[streamResourceId].d_data, t_data_len, d_write_flag, d_position, array_length, stream));
     unsigned int maxBinSize = 0;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(&maxBinSize, d_position, sizeof(unsigned int), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyDeviceToHost), stream));
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(&maxBinSize, d_position, sizeof(unsigned int), flamegpu::detail::gpu::gpuMemcpyDeviceToHost, stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
     if (maxBinSize > 1) {
         // Too many messages for single element of array
         // Report bad ones
         unsigned int *hd_write_flag = (unsigned int *)malloc(sizeof(unsigned int) * array_length);
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Memcpy)(hd_write_flag, d_write_flag, sizeof(unsigned int)* array_length, FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyDeviceToHost)));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpy(hd_write_flag, d_write_flag, sizeof(unsigned int)* array_length, flamegpu::detail::gpu::gpuMemcpyDeviceToHost));
         unsigned int last_fail_index = std::numeric_limits<unsigned int>::max();
         for (unsigned int i = 0; i < array_length; ++i) {
             if (hd_write_flag[i] > 1) {

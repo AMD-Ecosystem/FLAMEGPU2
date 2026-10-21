@@ -6,12 +6,11 @@
 #include <device_launch_parameters.h>
 #endif
 
-#include "flamegpu/detail/curand.cuh"
+#include "flamegpu/detail/gpu/rand.cuh"
 #include "flamegpu/runtime/detail/SharedBlock.h"
 #include "flamegpu/defines.h"
 #include "flamegpu/exception/FLAMEGPUDeviceException.cuh"
 #include "flamegpu/runtime/AgentFunction_shim.cuh"
-#include "flamegpu/detail/gpu/macros.hpp"
 #include "flamegpu/detail/gpu/types.hpp"
 #include "flamegpu/detail/gpu/gpu_api_error_checking.cuh"
 #ifndef __CUDACC_RTC__
@@ -37,7 +36,7 @@ typedef void(AgentFunctionWrapper)(
     const unsigned int popNo,
     const void *in_messagelist_metadata,
     const void *out_messagelist_metadata,
-    detail::curandState *d_rng,
+    detail::gpu::gpurandState *d_rng,
     unsigned int *scanFlag_agentDeath,
     unsigned int *scanFlag_messageOutput,
     unsigned int *scanFlag_agentOutput);  // Can't put __global__ in a typedef
@@ -77,7 +76,7 @@ __global__ void agent_function_wrapper(
     const unsigned int popNo,
     const void *in_messagelist_metadata,
     const void *out_messagelist_metadata,
-    detail::curandState *d_rng,
+    detail::gpu::gpurandState *d_rng,
     unsigned int *scanFlag_agentDeath,
     unsigned int *scanFlag_messageOutput,
     unsigned int *scanFlag_agentOutput) {
@@ -146,7 +145,7 @@ typedef void(*AgentFunctionLauncher)(
     const unsigned int popNo,
     const void *in_messagelist_metadata,
     const void *out_messagelist_metadata,
-    detail::curandState *d_rng,
+    detail::gpu::gpurandState *d_rng,
     unsigned int *scanFlag_agentDeath,
     unsigned int *scanFlag_messageOutput,
     unsigned int *scanFlag_agentOutput,
@@ -190,7 +189,7 @@ struct AgentFunctionLauncherHelper {
         const unsigned int popNo,
         const void *in_messagelist_metadata,
         const void *out_messagelist_metadata,
-        detail::curandState *d_rng,
+        detail::gpu::gpurandState *d_rng,
         unsigned int *scanFlag_agentDeath,
         unsigned int *scanFlag_messageOutput,
         unsigned int *scanFlag_agentOutput,
@@ -204,16 +203,14 @@ struct AgentFunctionLauncherHelper {
 
         // Compute the grid and block size
         #if defined(FLAMEGPU_USE_HIP)
-        // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and sig
+        // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and signals in release
         int blockSize = 128;
         #else
         // Use occupancy API for CUDA
         int minGridSize = 0;
         int blockSize = 0;
         AgentFunctionWrapper* kernel_ptr = &agent_function_wrapper<AgentFunction, MessageIn, MessageOut>;
-        using KernelPtrType = AgentFunctionWrapper*;
-        // using KernelPtrType = decltype(&agent_function_wrapper<AgentFunction, MessageIn, MessageOut>);
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(OccupancyMaxPotentialBlockSize)<KernelPtrType>(&minGridSize, &blockSize, kernel_ptr, 0, popNo));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuOccupancyMaxPotentialBlockSize(&minGridSize, &blockSize, kernel_ptr, 0, popNo));
         #endif  // defined(FLAMEGPU_USE_HIP)
         int gridSize = (popNo + blockSize - 1) / blockSize;
 

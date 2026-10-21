@@ -15,7 +15,7 @@
 #include "jitify/jitify2.hpp"
 #endif  // FLAMEGPU_USE_CUDA
 
-#include "flamegpu/detail/curand.cuh"
+#include "flamegpu/detail/gpu/rand.cuh"
 #include "flamegpu/model/AgentFunctionData.cuh"
 #include "flamegpu/model/LayerData.h"
 #include "flamegpu/model/AgentDescription.h"
@@ -42,9 +42,9 @@
 #include "flamegpu/model/AgentFunctionDescription.h"
 #include "flamegpu/model/SubEnvironmentData.h"
 #include "flamegpu/io/Telemetry.h"
-#include "flamegpu/detail/gpu/macros.hpp"
 #include "flamegpu/detail/gpu/types.hpp"
 #include "flamegpu/detail/gpu/device_name.hpp"
+#include "flamegpu/detail/gpu/cuda_hip_dispatch.hpp"
 #include "flamegpu/detail/cuda.cuh"
 #ifdef FLAMEGPU_VISUALISATION
 #include "flamegpu/visualiser/FLAMEGPU_Visualisation.h"
@@ -228,9 +228,9 @@ CUDASimulation::CUDASimulation(const std::shared_ptr<SubModelData> &submodel_des
 CUDASimulation::~CUDASimulation() {
     // Ensure we destruct with the right device, otherwise we could dealloc pointers on the wrong device
     int t_device_id = -1;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(GetDevice)(&t_device_id));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuGetDevice(&t_device_id));
     if (t_device_id != deviceInitialised && deviceInitialised != -1) {
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(SetDevice)(deviceInitialised));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuSetDevice(deviceInitialised));
     }
 
     submodel_map.clear();  // Test
@@ -264,7 +264,7 @@ CUDASimulation::~CUDASimulation() {
 
     // Reset the active device if not the device used for this simulation
     if (t_device_id != deviceInitialised) {
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(SetDevice)(t_device_id));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuSetDevice(t_device_id));
     }
 }
 
@@ -531,12 +531,12 @@ void CUDASimulation::spatialSortAgent_async(const std::string& funcName, const s
 
     // Compute the grid and block size
     #if defined(FLAMEGPU_USE_HIP)
-    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and sig
+    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and signals in release
     int blockSize = 128;
     #else
     int blockSize = 0;
     int minGridSize = 0;
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(OccupancyMaxPotentialBlockSize)(&minGridSize, &blockSize, calculateSpatialHash, 0, state_list_size));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuOccupancyMaxPotentialBlockSize(&minGridSize, &blockSize, calculateSpatialHash, 0, state_list_size));
     #endif  // defined(FLAMEGPU_USE_HIP)
 
     // Round up according to CUDAAgent state list size
@@ -738,7 +738,7 @@ void CUDASimulation::stepLayer(const std::shared_ptr<LayerData>& layer, const un
     // If any condition kernel needs to be executed, do so, by checking the number of threads from before.
     if (totalThreads > 0) {
         // Ensure RandomManager is the correct size to accommodate all threads to be launched
-        detail::curandState *d_rng = singletons->rng.resize(totalThreads, getStream(0));
+        detail::gpu::gpurandState *d_rng = singletons->rng.resize(totalThreads, getStream(0));
         // Track which stream to use for concurrency
         streamIdx = 0;
         // Sum the total number of threads being launched in the layer, for rng offsetting.
@@ -763,7 +763,7 @@ void CUDASimulation::stepLayer(const std::shared_ptr<LayerData>& layer, const un
                 }
 
                 //  Agent function condition kernel wrapper args
-                detail::curandState *t_rng = d_rng + totalThreads;
+                detail::gpu::gpurandState *t_rng = d_rng + totalThreads;
                 unsigned int *scanFlag_agentDeath = this->singletons->scatter.Scan().Config(detail::CUDAScanCompaction::Type::AGENT_DEATH, streamIdx).d_ptrs.scan_flag;
 #if !defined(FLAMEGPU_SEATBELTS) || FLAMEGPU_SEATBELTS
                 auto *error_buffer = this->singletons->exception.getDevicePtr(streamIdx, this->getStream(streamIdx));
@@ -772,12 +772,12 @@ void CUDASimulation::stepLayer(const std::shared_ptr<LayerData>& layer, const un
                 if (func_des->condition) {
                     // calculate the grid block size for agent function condition
                     #if defined(FLAMEGPU_USE_HIP)
-                    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and sig
+                    // Use a fixed blocksize on AMD, as the occupancy API hangs in debug and signals in release
                     int blockSize = 128;
                     #else
                     int blockSize = 0;
                     int minGridSize = 0;
-                    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(OccupancyMaxPotentialBlockSize)(&minGridSize, &blockSize, func_des->condition, 0, state_list_size));
+                    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuOccupancyMaxPotentialBlockSize(&minGridSize, &blockSize, func_des->condition, 0, state_list_size));
                     #endif  // defined(FLAMEGPU_USE_HIP)
                     //! Round up according to CUDAAgent state list size
                     int gridSize = (state_list_size + blockSize - 1) / blockSize;
@@ -947,7 +947,7 @@ void CUDASimulation::stepLayer(const std::shared_ptr<LayerData>& layer, const un
     // If any kernel needs to be executed, do so, by checking the number of threads from before.
     if (totalThreads > 0) {
         // Ensure RandomManager is the correct size to accommodate all threads to be launched
-        detail::curandState *d_rng = singletons->rng.resize(totalThreads, getStream(0));
+        detail::gpu::gpurandState *d_rng = singletons->rng.resize(totalThreads, getStream(0));
         // Total threads is now used to provide kernel launches an offset to thread-safe thread-index
         totalThreads = 0;
         streamIdx = 0;
@@ -996,7 +996,7 @@ void CUDASimulation::stepLayer(const std::shared_ptr<LayerData>& layer, const un
             }
 
             // Agent function kernel wrapper args
-            detail::curandState *t_rng = d_rng + totalThreads;
+            detail::gpu::gpurandState *t_rng = d_rng + totalThreads;
             unsigned int *scanFlag_agentDeath = func_des->has_agent_death ? this->singletons->scatter.Scan().Config(detail::CUDAScanCompaction::Type::AGENT_DEATH, streamIdx).d_ptrs.scan_flag : nullptr;
             unsigned int *scanFlag_messageOutput = this->singletons->scatter.Scan().Config(detail::CUDAScanCompaction::Type::MESSAGE_OUTPUT, streamIdx).d_ptrs.scan_flag;
             unsigned int *scanFlag_agentOutput = this->singletons->scatter.Scan().Config(detail::CUDAScanCompaction::Type::AGENT_OUTPUT, streamIdx).d_ptrs.scan_flag;
@@ -1338,8 +1338,11 @@ void CUDASimulation::simulate() {
         std::map<std::string, std::string> payload_items;
         payload_items["GPUDevices"] = flamegpu::detail::gpu::getDeviceName(deviceInitialised);
         payload_items["SimTime(s)"] = std::to_string(elapsedSecondsSimulation);
-        #if defined(__CUDACC_VER_MAJOR__) && defined(__CUDACC_VER_MINOR__) && defined(__CUDACC_VER_BUILD__)
+        #if defined(FLAMEGPU_USE_CUDA) && defined(__CUDACC_VER_MAJOR__) && defined(__CUDACC_VER_MINOR__) && defined(__CUDACC_VER_BUILD__)
             payload_items["NVCCVersion"] = std::to_string(__CUDACC_VER_MAJOR__) + "." + std::to_string(__CUDACC_VER_MINOR__) + "." + std::to_string(__CUDACC_VER_BUILD__);
+        #endif
+        #if defined(FLAMEGPU_USE_HIP) && defined(HIP_VERSION_MAJOR) && defined(HIP_VERSION_MINOR) && defined(HIP_VERSION_PATCH)
+            payload_items["HIPVersion"] = std::to_string(HIP_VERSION_MAJOR) + "." + std::to_string(HIP_VERSION_MINOR) + "." + std::to_string(HIP_VERSION_PATCH);
         #endif
         // generate telemtry data
         std::string telemetry_data = flamegpu::io::Telemetry::generateData("simulation-run", payload_items, isSWIG);
@@ -1457,14 +1460,14 @@ void CUDASimulation::setPopulationData(AgentVector& population, const std::strin
         visualisation->updateBuffers();
     }
 #endif
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(DeviceSynchronize)());
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuDeviceSynchronize());
     agent_ids_have_init = false;
 }
 void CUDASimulation::getPopulationData(AgentVector& population, const std::string& state_name) {
     // Ensure singletons have been initialised
     initialiseSingletons();
     flamegpu::util::nvtx::Range range{"CUDASimulation::getPopulationData()"};
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(DeviceSynchronize)());
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuDeviceSynchronize());
     auto it = agent_map.find(population.getAgentName());
     if (it == agent_map.end()) {
         THROW exception::InvalidAgent("Agent '%s' was not found, "
@@ -1473,7 +1476,7 @@ void CUDASimulation::getPopulationData(AgentVector& population, const std::strin
     }
     // This call hierarchy validates agent desc matches and state is valid
     it->second->getPopulationData(population, state_name);
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(DeviceSynchronize)());
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuDeviceSynchronize());
 }
 detail::CUDAAgent& CUDASimulation::getCUDAAgent(const std::string& agent_name) const {
     CUDAAgentMap::const_iterator it;
@@ -1553,9 +1556,9 @@ void CUDASimulation::applyConfig_derived() {
     int device_count;
 
     // default device
-    cudaStatus = FLAMEGPU_GPU_RUNTIME_SYMBOL(GetDeviceCount)(&device_count);
+    cudaStatus = flamegpu::detail::gpu::gpuGetDeviceCount(&device_count);
 
-    if (cudaStatus != FLAMEGPU_GPU_RUNTIME_SYMBOL(Success)) {
+    if (cudaStatus != flamegpu::detail::gpu::gpuSuccess) {
         THROW exception::InvalidCUDAdevice("Error finding CUDA devices!  Do you have a CUDA-capable GPU installed?");
     }
     if (device_count == 0) {
@@ -1580,12 +1583,12 @@ void CUDASimulation::applyConfig_derived() {
     }
 #endif  // defined(FLAMEGPU_USE_CUDA)
 
-    cudaStatus = FLAMEGPU_GPU_RUNTIME_SYMBOL(SetDevice)(static_cast<int>(config.device_id));
-    if (cudaStatus != FLAMEGPU_GPU_RUNTIME_SYMBOL(Success)) {
+    cudaStatus = flamegpu::detail::gpu::gpuSetDevice(static_cast<int>(config.device_id));
+    if (cudaStatus != flamegpu::detail::gpu::gpuSuccess) {
         THROW exception::InvalidCUDAdevice("Unknown error setting CUDA device to '%d'. (%d available)", config.device_id, device_count);
     }
     // Call cudaFree to initialise the context early
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Free)(nullptr));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuFree(nullptr));
 
     // Get the unique ID of the current cuda context, to prevent unsafe stream destruction post flamegpu::cleanup for CUDA 12+
     this->cudaContextID = flamegpu::detail::cuda::cuGetCurrentContextUniqueID();
@@ -1630,7 +1633,7 @@ void CUDASimulation::initialiseSingletons() {
             THROW exception::InvalidCUDAComputeCapability("Error application compiled for CUDA Compute Capabilities \"%s\". Rebuild including compute capability <= %d for device %u.", compiled_ccs.c_str(), cc, config.device_id);
         }
 #endif  // defined(FLAMEGPU_USE_CUDA)
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(GetDevice)(&deviceInitialised));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuGetDevice(&deviceInitialised));
         // Get references to all required singleton and store in the instance.
         singletons = new Singletons((!submodel)?
             detail::EnvironmentManager::create(*model->environment) :
@@ -1702,7 +1705,7 @@ void CUDASimulation::initialiseSingletons() {
         singletonsInitialised = true;
     } else {
         int t = -1;
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(GetDevice)(&t));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuGetDevice(&t));
         if (t != deviceInitialised) {
             THROW exception::CUDAError("CUDASimulation initialised on device %d, but stepped on device %d.\n", deviceInitialised, t);
         }
@@ -1842,7 +1845,7 @@ void CUDASimulation::processHostAgentCreation(const unsigned int streamId) {
                             flamegpu::detail::gpuCheck(flamegpu::detail::cuda::cudaFree(dt_buff));
                         }
                         t_buff = reinterpret_cast<char*>(malloc(size_req));
-                        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(Malloc)(&dt_buff, size_req));
+                        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMalloc(&dt_buff, size_req));
                         t_bufflen = size_req;
                     }
                 }
@@ -1851,7 +1854,7 @@ void CUDASimulation::processHostAgentCreation(const unsigned int streamId) {
                     memcpy(t_buff + (i*offsets.totalSize), state.second[i].data, offsets.totalSize);
                 }
                 // Copy t_buff to device
-                flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(dt_buff, t_buff, size_req, FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice), this->getStream(streamId)));
+                flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(dt_buff, t_buff, size_req, flamegpu::detail::gpu::gpuMemcpyHostToDevice, this->getStream(streamId)));
                 // Scatter to device
                 auto &cudaagent = agent_map.at(agent.first);
                 cudaagent->scatterHostCreation(state.first, static_cast<unsigned int>(state.second.size()), dt_buff, offsets, this->singletons->scatter, streamId, this->getStream(streamId));
@@ -1927,6 +1930,7 @@ void CUDASimulation::initEnvironmentMgr() {
                 "in CUDASimulation::initEnvironmentMgr()\n", prop.first.c_str(), prop.second.elements, it->second.elements);
         } else {
             singletons->environment->setPropertyDirect(np, static_cast<char*>(prop.second.ptr));
+            singletons->environment->propagateMappedPropertyValue(np, static_cast<char*>(prop.second.ptr));
         }
     }
     // Clear init
@@ -1952,10 +1956,10 @@ void CUDASimulation::initMacroEnvironment() {
                 "this should have been caught during file parsing, "
                 "in CUDASimulation::initMacroEnvironment()\n", name.c_str(), static_cast<unsigned int>(buff.size()), elements * it->second.type_size);
         } else {
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyAsync)(it->second.d_ptr, buff.data(), buff.size() * sizeof(char), FLAMEGPU_GPU_RUNTIME_SYMBOL(MemcpyHostToDevice), stream));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuMemcpyAsync(it->second.d_ptr, buff.data(), buff.size() * sizeof(char), flamegpu::detail::gpu::gpuMemcpyHostToDevice, stream));
         }
     }
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
     // Clear init
     macro_env_init.clear();
 }
@@ -1974,7 +1978,7 @@ void CUDASimulation::resetLog() {
 #ifdef FLAMEGPU_USE_HIP
         hipDeviceProp_t d_props = {};
 #endif  // FLAMEGPU_USE_HIP
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(GetDeviceProperties)(&d_props, CUDAConfig().device_id));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuGetDeviceProperties(&d_props, CUDAConfig().device_id));
         run_log->performance_specs.device_name = d_props.name;
         previous_device_id = CUDAConfig().device_id;
     }
@@ -1989,7 +1993,7 @@ void CUDASimulation::resetLog() {
     flamegpu::detail::gpuCheck(hipDeviceGetAttribute(&run_log->performance_specs.device_cc_major, hipDeviceAttributeComputeCapabilityMajor, CUDAConfig().device_id));
     flamegpu::detail::gpuCheck(hipDeviceGetAttribute(&run_log->performance_specs.device_cc_minor,  hipDeviceAttributeComputeCapabilityMinor, CUDAConfig().device_id));
 #endif
-    flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(RuntimeGetVersion)(&run_log->performance_specs.cuda_version));
+    flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuRuntimeGetVersion(&run_log->performance_specs.cuda_version));
 #if !defined(FLAMEGPU_SEATBELTS) || FLAMEGPU_SEATBELTS
     run_log->performance_specs.seatbelts = true;
 #else
@@ -2079,7 +2083,7 @@ void CUDASimulation::createStreams(const unsigned int nStreams) {
     unsigned int totalStreams = std::max(nStreams, 1u);
     while (streams.size() < totalStreams) {
         flamegpu::detail::gpu::Stream_t stream = 0;
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamCreate)(&stream));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamCreate(&stream));
         streams.push_back(stream);
     }
 }
@@ -2115,7 +2119,7 @@ void CUDASimulation::destroyStreams() {
     if (safeToDestroy) {
         // Destroy streams.
         for (auto stream : streams) {
-            flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamDestroy)(stream));
+            flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamDestroy(stream));
         }
     }
     streams.clear();
@@ -2138,7 +2142,7 @@ void CUDASimulation::safeDestroyJitify() {
 void CUDASimulation::synchronizeAllStreams() {
     // Sync streams.
     for (auto stream : streams) {
-        flamegpu::detail::gpuCheck(FLAMEGPU_GPU_RUNTIME_SYMBOL(StreamSynchronize)(stream));
+        flamegpu::detail::gpuCheck(flamegpu::detail::gpu::gpuStreamSynchronize(stream));
     }
 }
 

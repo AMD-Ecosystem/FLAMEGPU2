@@ -7,7 +7,6 @@
 #include "flamegpu/flamegpu.h"
 #include "gtest/gtest.h"
 #include "flamegpu/detail/gpu/cuda/compute_capability.cuh"
-#include "flamegpu/detail/gpu/macros.hpp"
 #include "flamegpu/detail/gpu/gpu_api_error_checking.cuh"
 #include "flamegpu/detail/cuda.cuh"
 
@@ -509,7 +508,7 @@ TEST(MultiThreadDeviceTest, SameModelMultiDevice_Agent) {
     m.Environment().newProperty<int>("zero", 0);
 
     int devices = 0;
-    if (FLAMEGPU_GPU_RUNTIME_SYMBOL(Success) != FLAMEGPU_GPU_RUNTIME_SYMBOL(GetDeviceCount)(&devices) || devices <= 0) {
+    if (flamegpu::detail::gpu::gpuSuccess != flamegpu::detail::gpu::gpuGetDeviceCount(&devices) || devices <= 0) {
         // Skip the test, if no GPUs.
         return;
     }
@@ -549,14 +548,14 @@ TEST(MultiThreadDeviceTest, SameModelMultiDevice_Agent) {
         // Check exceptions
         ASSERT_FALSE(results[i]);
         // Get agent data
-        ASSERT_EQ(FLAMEGPU_GPU_RUNTIME_SYMBOL(SetDevice)(sims[i]->CUDAConfig().device_id), FLAMEGPU_GPU_RUNTIME_SYMBOL(Success));
+        ASSERT_EQ(flamegpu::detail::gpu::gpuSetDevice(sims[i]->CUDAConfig().device_id), flamegpu::detail::gpu::gpuSuccess);
         sims[i]->getPopulationData(pop);
         for (unsigned int j = 0; j < POP_SIZE; ++j) {
             int x = pop[j].getVariable<int>("x");
             ASSERT_EQ(x, static_cast<int>(2 * STEPS + i));
         }
     }
-    ASSERT_EQ(FLAMEGPU_GPU_RUNTIME_SYMBOL(SetDevice)(0), FLAMEGPU_GPU_RUNTIME_SYMBOL(Success));
+    ASSERT_EQ(flamegpu::detail::gpu::gpuSetDevice(0), flamegpu::detail::gpu::gpuSuccess);
 }
 TEST(MultiThreadDeviceTest, SameModelMultiDevice_Message) {
     const unsigned int POP_SIZE = 10000;
@@ -577,7 +576,7 @@ TEST(MultiThreadDeviceTest, SameModelMultiDevice_Message) {
     m.newLayer().addAgentFunction(SlowFnMessage);
 
     int devices = 0;
-    if (FLAMEGPU_GPU_RUNTIME_SYMBOL(Success) != FLAMEGPU_GPU_RUNTIME_SYMBOL(GetDeviceCount)(&devices) || devices <= 0) {
+    if (flamegpu::detail::gpu::gpuSuccess != flamegpu::detail::gpu::gpuGetDeviceCount(&devices) || devices <= 0) {
         // Skip the test, if no CUDA or GPUs.
         return;
     }
@@ -617,14 +616,14 @@ TEST(MultiThreadDeviceTest, SameModelMultiDevice_Message) {
         // Check exceptions
         ASSERT_FALSE(results[i]);
         // Get agent data
-        ASSERT_EQ(FLAMEGPU_GPU_RUNTIME_SYMBOL(SetDevice)(sims[i]->CUDAConfig().device_id), FLAMEGPU_GPU_RUNTIME_SYMBOL(Success));
+        ASSERT_EQ(flamegpu::detail::gpu::gpuSetDevice(sims[i]->CUDAConfig().device_id), flamegpu::detail::gpu::gpuSuccess);
         sims[i]->getPopulationData(pop);
         for (unsigned int j = 0; j < POP_SIZE; ++j) {
             int x = pop[j].getVariable<int>("x");
             ASSERT_EQ(x, static_cast<int>(POP_SIZE * STEPS + i));
         }
     }
-    ASSERT_EQ(FLAMEGPU_GPU_RUNTIME_SYMBOL(SetDevice)(0), FLAMEGPU_GPU_RUNTIME_SYMBOL(Success));
+    ASSERT_EQ(flamegpu::detail::gpu::gpuSetDevice(0), flamegpu::detail::gpu::gpuSuccess);
 }
 TEST(MultiThreadDeviceTest, SameModelMultiDevice_Environment) {
     const unsigned int POP_SIZE = 10000;
@@ -649,17 +648,17 @@ TEST(MultiThreadDeviceTest, SameModelMultiDevice_Environment) {
     m.Environment().newProperty<int>("three", 3);
 
     int devices = 0;
-    if (FLAMEGPU_GPU_RUNTIME_SYMBOL(Success) != FLAMEGPU_GPU_RUNTIME_SYMBOL(GetDeviceCount)(&devices) || devices <= 0) {
+    if (flamegpu::detail::gpu::gpuSuccess != flamegpu::detail::gpu::gpuGetDeviceCount(&devices) || devices <= 0) {
         // Skip the test, if no CUDA or GPUs.
         return;
     }
     devices = devices > MAX_DEVICES ? MAX_DEVICES : devices;
     // BEGIN: Attempt to pre init contexts
     for (int device = 0; device < devices; ++device) {
-        ASSERT_EQ(FLAMEGPU_GPU_RUNTIME_SYMBOL(SetDevice)(device), FLAMEGPU_GPU_RUNTIME_SYMBOL(Success));
-        ASSERT_EQ(flamegpu::detail::cuda::cudaFree(nullptr), FLAMEGPU_GPU_RUNTIME_SYMBOL(Success));
+        ASSERT_EQ(flamegpu::detail::gpu::gpuSetDevice(device), flamegpu::detail::gpu::gpuSuccess);
+        ASSERT_EQ(flamegpu::detail::cuda::cudaFree(nullptr), flamegpu::detail::gpu::gpuSuccess);
     }
-    ASSERT_EQ(FLAMEGPU_GPU_RUNTIME_SYMBOL(SetDevice)(0), FLAMEGPU_GPU_RUNTIME_SYMBOL(Success));
+    ASSERT_EQ(flamegpu::detail::gpu::gpuSetDevice(0), flamegpu::detail::gpu::gpuSuccess);
     // END: Attempt to pre init contexts
     std::vector<std::shared_ptr<CUDASimulation>> sims;
     sims.reserve(devices * SIMS_PER_DEVICE);
@@ -699,7 +698,7 @@ TEST(MultiThreadDeviceTest, SameModelMultiDevice_Environment) {
         // Check exceptions
         ASSERT_FALSE(results[i]);
         // Get agent data
-        ASSERT_EQ(FLAMEGPU_GPU_RUNTIME_SYMBOL(SetDevice)(sims[i]->CUDAConfig().device_id), FLAMEGPU_GPU_RUNTIME_SYMBOL(Success));
+        ASSERT_EQ(flamegpu::detail::gpu::gpuSetDevice(sims[i]->CUDAConfig().device_id), flamegpu::detail::gpu::gpuSuccess);
         sims[i]->getPopulationData(pop);
         int bad = 0;
         int x = static_cast<int>(4 * STEPS * (i + 1) + i);
@@ -717,14 +716,14 @@ TEST(MultiThreadDeviceTest, SameModelMultiDevice_Environment) {
         // Check exceptions
         ASSERT_FALSE(results[i]);
         // Get agent data
-        ASSERT_EQ(FLAMEGPU_GPU_RUNTIME_SYMBOL(SetDevice)(sims[i]->CUDAConfig().device_id), FLAMEGPU_GPU_RUNTIME_SYMBOL(Success));
+        ASSERT_EQ(flamegpu::detail::gpu::gpuSetDevice(sims[i]->CUDAConfig().device_id), flamegpu::detail::gpu::gpuSuccess);
         sims[i]->getPopulationData(pop);
         for (unsigned int j = 0; j < POP_SIZE; ++j) {
             int x = pop[j].getVariable<int>("x");
             ASSERT_EQ(x, static_cast<int>(4 * STEPS * (i + 1) + i));
         }
     }
-    ASSERT_EQ(FLAMEGPU_GPU_RUNTIME_SYMBOL(SetDevice)(0), FLAMEGPU_GPU_RUNTIME_SYMBOL(Success));
+    ASSERT_EQ(flamegpu::detail::gpu::gpuSetDevice(0), flamegpu::detail::gpu::gpuSuccess);
 }
 TEST(MultiThreadDeviceTest, SameModelMultiDevice_AgentOutput) {
     const unsigned int POP_SIZE = 1000;
@@ -746,7 +745,7 @@ TEST(MultiThreadDeviceTest, SameModelMultiDevice_AgentOutput) {
     m.Environment().newProperty<int>("zero", 0);
 
     int devices = 0;
-    if (FLAMEGPU_GPU_RUNTIME_SYMBOL(Success) != FLAMEGPU_GPU_RUNTIME_SYMBOL(GetDeviceCount)(&devices) || devices <= 0) {
+    if (flamegpu::detail::gpu::gpuSuccess != flamegpu::detail::gpu::gpuGetDeviceCount(&devices) || devices <= 0) {
         // Skip the test, if no CUDA or GPUs.
         return;
     }
@@ -786,7 +785,7 @@ TEST(MultiThreadDeviceTest, SameModelMultiDevice_AgentOutput) {
         // Check exceptions
         ASSERT_FALSE(results[i]);
         // Get agent data
-        ASSERT_EQ(FLAMEGPU_GPU_RUNTIME_SYMBOL(SetDevice)(sims[i]->CUDAConfig().device_id), FLAMEGPU_GPU_RUNTIME_SYMBOL(Success));
+        ASSERT_EQ(flamegpu::detail::gpu::gpuSetDevice(sims[i]->CUDAConfig().device_id), flamegpu::detail::gpu::gpuSuccess);
         sims[i]->getPopulationData(pop);
         for (unsigned int j = 0; j < POP_SIZE; ++j) {
             int x = pop[j].getVariable<int>("x");
@@ -803,7 +802,7 @@ TEST(MultiThreadDeviceTest, SameModelMultiDevice_AgentOutput) {
             }
         }
     }
-    ASSERT_EQ(FLAMEGPU_GPU_RUNTIME_SYMBOL(SetDevice)(0), FLAMEGPU_GPU_RUNTIME_SYMBOL(Success));
+    ASSERT_EQ(flamegpu::detail::gpu::gpuSetDevice(0), flamegpu::detail::gpu::gpuSuccess);
 }
 TEST(MultiThreadDeviceTest, SameModelMultiDevice_AgentFunctionCondition) {
     const unsigned int POP_SIZE = 10000;
@@ -825,7 +824,7 @@ TEST(MultiThreadDeviceTest, SameModelMultiDevice_AgentFunctionCondition) {
     m.Environment().newProperty<int>("zero", 0);
 
     int devices = 0;
-    if (FLAMEGPU_GPU_RUNTIME_SYMBOL(Success) != FLAMEGPU_GPU_RUNTIME_SYMBOL(GetDeviceCount)(&devices) || devices <= 0) {
+    if (flamegpu::detail::gpu::gpuSuccess != flamegpu::detail::gpu::gpuGetDeviceCount(&devices) || devices <= 0) {
         // Skip the test, if no CUDA or GPUs.
         return;
     }
@@ -865,7 +864,7 @@ TEST(MultiThreadDeviceTest, SameModelMultiDevice_AgentFunctionCondition) {
         // Check exceptions
         ASSERT_FALSE(results[i]);
         // Get agent data
-        ASSERT_EQ(FLAMEGPU_GPU_RUNTIME_SYMBOL(SetDevice)(sims[i]->CUDAConfig().device_id), FLAMEGPU_GPU_RUNTIME_SYMBOL(Success));
+        ASSERT_EQ(flamegpu::detail::gpu::gpuSetDevice(sims[i]->CUDAConfig().device_id), flamegpu::detail::gpu::gpuSuccess);
         sims[i]->getPopulationData(pop);
         for (unsigned int j = 0; j < POP_SIZE; ++j) {
             int x = pop[j].getVariable<int>("x");
@@ -880,7 +879,7 @@ TEST(MultiThreadDeviceTest, SameModelMultiDevice_AgentFunctionCondition) {
             }
         }
     }
-    ASSERT_EQ(FLAMEGPU_GPU_RUNTIME_SYMBOL(SetDevice)(0), FLAMEGPU_GPU_RUNTIME_SYMBOL(Success));
+    ASSERT_EQ(flamegpu::detail::gpu::gpuSetDevice(0), flamegpu::detail::gpu::gpuSuccess);
 }
 }  // namespace test_multi_thread_device
 }  // namespace flamegpu
